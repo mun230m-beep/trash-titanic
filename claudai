@@ -150,19 +150,18 @@ Library.Windows = {}
 Library.Flags = {}
 Library.AccentListeners = {} :: { (Color3) -> () }
 
-local ScreenGui = Create("ScreenGui", {
-	Name = "NOVA_UI",
-	ResetOnSpawn = false,
-	ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
-	Parent = (function()
-		local ok, coreGui = pcall(function() return game:GetService("CoreGui") end)
-		if ok then
-			local ok2 = pcall(function() return (coreGui :: any).Name end)
-			if ok2 then return coreGui end
-		end
-		return LocalPlayer:WaitForChild("PlayerGui")
-	end)(),
-})
+local ScreenGui = Instance.new("ScreenGui")
+ScreenGui.Name = "NOVA_UI"
+ScreenGui.ResetOnSpawn = false
+ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+ScreenGui.IgnoreGuiInset = false
+
+local parentedToCoreGui = pcall(function()
+	ScreenGui.Parent = game:GetService("CoreGui")
+end)
+if not parentedToCoreGui then
+	ScreenGui.Parent = LocalPlayer:WaitForChild("PlayerGui")
+end
 
 ----------------------------------------------------------------------
 -- THEME API
@@ -1493,6 +1492,19 @@ function Library:CreateWindow(nameOrConfig: string | { Name: string?, Size: UDim
 				end,
 				Get = function() return color, opacity end,
 			}
+		end
+
+		-- حماية: أي خطأ داخل أي عنصر (Label/Toggle/Slider/...) يُطبع بالكونسول
+		-- بدل ما يوقف تنفيذ بقية العناصر بعده بصمت
+		for methodName, fn in pairs(section) do
+			section[methodName] = function(...)
+				local ok, result = pcall(fn, ...)
+				if not ok then
+					warn("[NOVA] خطأ في عنصر '" .. methodName .. "': " .. tostring(result))
+					return nil
+				end
+				return result
+			end
 		end
 
 		table.insert(window.Sections, section)
