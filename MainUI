@@ -4,7 +4,7 @@
     MainUI — Library-Style Roblox UI (v1.0)  |  WindUI-like API
     ================================================================
     GitHub single-file drop-in. Load with:
-        local MainUI = loadstring(game:HttpGet("URL/main.lua"))()
+        local MainUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/mun230m-beep/trash-titanic/refs/heads/main/MainUI"))()
 
     API:
         MainUI:CreateWindow({ Title, Author, Size, SideBarWidth, ToggleKey })
