@@ -1,0 +1,1851 @@
+--[[
+    MainUI — Premium Dark Roblox UI Library
+    Single-file Luau library intended to be hosted as a raw GitHub file.
+
+    LOAD:
+        local MainUI = loadstring(game:HttpGet("RAW_GITHUB_URL"))()
+
+    QUICK START:
+        local Window = MainUI:CreateWindow({
+            Title = "My Script",
+            Icon = "door-open",
+            Author = "me",
+            Folder = "MyScript",
+            Size = UDim2.fromOffset(580, 460),
+            Responsive = true,
+            Theme = "Dark",
+            SideBarWidth = 200,
+            HasOutline = false,
+        })
+
+        local Tab = Window:Tab({ Title = "Example", Icon = "home" })
+        local Section = Tab:Section({ Title = "Features" })
+        Section:Toggle({ Title = "Enabled", Value = false, Callback = function(v) print(v) end })
+
+    The returned value is the MainUI library table. This file does not create a window
+    automatically; the caller creates one with :CreateWindow().
+]]
+
+local Players = game:GetService("Players")
+local TweenService = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
+local RunService = game:GetService("RunService")
+local Workspace = game:GetService("Workspace")
+
+assert(RunService:IsClient(), "MainUI must run on the Roblox client.")
+
+local LocalPlayer = Players.LocalPlayer
+local Library = { Version = "2.0.0" }
+local WindowMethods = {}
+WindowMethods.__index = WindowMethods
+local TabMethods = {}
+TabMethods.__index = TabMethods
+local SectionMethods = {}
+SectionMethods.__index = SectionMethods
+
+Library.Theme = {
+    Background = Color3.fromRGB(11, 11, 13),
+    Surface = Color3.fromRGB(17, 17, 20),
+    Component = Color3.fromRGB(23, 23, 27),
+    Hover = Color3.fromRGB(32, 32, 37),
+    Border = Color3.fromRGB(42, 42, 48),
+    Text = Color3.fromRGB(244, 244, 245),
+    SecondaryText = Color3.fromRGB(146, 146, 155),
+    MutedText = Color3.fromRGB(104, 104, 114),
+    White = Color3.fromRGB(255, 255, 255),
+}
+
+local THEME = Library.Theme
+
+-- Small monochrome text-glyph map for common icon names.
+-- The library intentionally avoids external icon packages and asset dependencies.
+local ICON_MAP = {
+    home = "⌂",
+    house = "⌂",
+    main = "⌂",
+    settings = "⚙",
+    setting = "⚙",
+    user = "◉",
+    users = "♙",
+    player = "♙",
+    code = "</>",
+    terminal = "▣",
+    game = "◇",
+    star = "☆",
+    heart = "♡",
+    bell = "♧",
+    info = "ⓘ",
+    search = "⌕",
+    folder = "▤",
+    list = "☷",
+    sliders = "☷",
+    palette = "◈",
+    door = "↗",
+    ["door-open"] = "↗",
+}
+
+local function resolveIcon(icon)
+    if icon == nil then
+        return ""
+    end
+    local key = string.lower(tostring(icon))
+    return ICON_MAP[key] or tostring(icon)
+end
+
+local function resolveTextAlignment(value)
+    if typeof(value) == "EnumItem" and value.EnumType == Enum.TextXAlignment then
+        return value
+    end
+    local key = string.lower(tostring(value or "left"))
+    if key == "center" or key == "centre" then
+        return Enum.TextXAlignment.Center
+    elseif key == "right" then
+        return Enum.TextXAlignment.Right
+    end
+    return Enum.TextXAlignment.Left
+end
+
+local TWEEN_FAST = TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+local TWEEN_MEDIUM = TweenInfo.new(0.22, Enum.EasingStyle.Quart, Enum.EasingDirection.Out)
+local TWEEN_SLOW = TweenInfo.new(0.32, Enum.EasingStyle.Quart, Enum.EasingDirection.Out)
+
+local function clamp(value, minimum, maximum)
+    return math.max(minimum, math.min(maximum, value))
+end
+
+local function create(className, properties, parent)
+    local object = Instance.new(className)
+    for property, value in pairs(properties or {}) do
+        object[property] = value
+    end
+    if parent then
+        object.Parent = parent
+    end
+    return object
+end
+
+local function corner(parent, radius)
+    return create("UICorner", {
+        CornerRadius = UDim.new(0, radius or 10),
+    }, parent)
+end
+
+local function stroke(parent, color, transparency, thickness)
+    return create("UIStroke", {
+        Color = color or THEME.Border,
+        Transparency = transparency == nil and 0.22 or transparency,
+        Thickness = thickness or 1,
+        ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+    }, parent)
+end
+
+local function padding(parent, left, right, top, bottom)
+    return create("UIPadding", {
+        PaddingLeft = UDim.new(0, left or 0),
+        PaddingRight = UDim.new(0, right or 0),
+        PaddingTop = UDim.new(0, top or 0),
+        PaddingBottom = UDim.new(0, bottom or 0),
+    }, parent)
+end
+
+local function label(parent, text, size, color, font, height)
+    return create("TextLabel", {
+        Name = "Text",
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        Size = UDim2.new(1, 0, 0, height or 20),
+        Font = font or Enum.Font.Gotham,
+        Text = text or "",
+        TextColor3 = color or THEME.Text,
+        TextSize = size or 13,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        TextYAlignment = Enum.TextYAlignment.Center,
+        TextWrapped = false,
+        RichText = false,
+    }, parent)
+end
+
+local function buttonBase(parent, text, size, background)
+    local button = create("TextButton", {
+        AutoButtonColor = false,
+        BackgroundColor3 = background or THEME.Component,
+        BorderSizePixel = 0,
+        Size = size or UDim2.new(1, 0, 0, 36),
+        Font = Enum.Font.GothamMedium,
+        Text = text or "",
+        TextColor3 = THEME.Text,
+        TextSize = 12,
+        TextWrapped = false,
+    }, parent)
+    corner(button, 9)
+    stroke(button, THEME.Border, 0.38, 1)
+    return button
+end
+
+local function formatNumber(number)
+    local rounded = math.floor(number * 100 + 0.5) / 100
+    if rounded == math.floor(rounded) then
+        return tostring(math.floor(rounded))
+    end
+    return tostring(rounded)
+end
+
+function WindowMethods:_connect(signal, callback)
+    local connection = signal:Connect(callback)
+    table.insert(self._connections, connection)
+    return connection
+end
+
+function WindowMethods:_tween(object, info, properties)
+    if self._destroyed or not object or not object.Parent then
+        return nil
+    end
+    local tween = TweenService:Create(object, info or TWEEN_MEDIUM, properties)
+    table.insert(self._tweens, tween)
+    local completedConnection
+    completedConnection = tween.Completed:Connect(function()
+        if completedConnection then completedConnection:Disconnect() end
+        for index, activeTween in ipairs(self._tweens) do
+            if activeTween == tween then
+                table.remove(self._tweens, index)
+                break
+            end
+        end
+    end)
+    tween:Play()
+    return tween
+end
+
+function WindowMethods:_safeCallback(callback, ...)
+    if type(callback) ~= "function" then
+        return
+    end
+    local arguments = table.pack(...)
+    task.spawn(function()
+        local success, message = pcall(callback, table.unpack(arguments, 1, arguments.n))
+        if not success then
+            warn("[MainUI] Callback error: " .. tostring(message))
+        end
+    end)
+end
+
+function WindowMethods:_buildWindow()
+    local playerGui = LocalPlayer:WaitForChild("PlayerGui")
+    local screenGui = create("ScreenGui", {
+        Name = "MainUI",
+        ResetOnSpawn = false,
+        ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+        DisplayOrder = 50,
+        IgnoreGuiInset = false,
+    }, playerGui)
+    pcall(function()
+        screenGui.ScreenInsets = Enum.ScreenInsets.DeviceSafeInsets
+    end)
+    self.Gui = screenGui
+
+    local root = create("Frame", {
+        Name = "Root",
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        Size = UDim2.fromScale(1, 1),
+        Active = true,
+    }, screenGui)
+    self.Root = root
+
+    local shadow = create("Frame", {
+        Name = "SoftShadow",
+        AnchorPoint = Vector2.new(0.5, 0.5),
+        Position = UDim2.fromScale(0.5, 0.5),
+        Size = UDim2.fromOffset(720, 520),
+        BackgroundColor3 = Color3.new(0, 0, 0),
+        BackgroundTransparency = 0.55,
+        BorderSizePixel = 0,
+        ZIndex = 1,
+    }, root)
+    corner(shadow, 20)
+    self.Shadow = shadow
+
+    local frame = create("Frame", {
+        Name = "Window",
+        AnchorPoint = Vector2.new(0, 0),
+        Position = UDim2.fromOffset(0, 0),
+        Size = UDim2.fromOffset(720, 520),
+        BackgroundColor3 = THEME.Background,
+        BackgroundTransparency = self.Config.Transparent == true and 0.025 or 0,
+        BorderSizePixel = 0,
+        ClipsDescendants = true,
+        ZIndex = 2,
+    }, root)
+    corner(frame, 18)
+    local frameStroke = stroke(frame, THEME.Border, 0.12, 1)
+    if self.Config.HasOutline == false then
+        frameStroke.Transparency = 1
+    end
+    self.Frame = frame
+
+    local uiScale = create("UIScale", { Scale = 0.96 }, frame)
+    self.UIScale = uiScale
+
+    local header = create("Frame", {
+        Name = "Header",
+        BackgroundColor3 = THEME.Background,
+        BorderSizePixel = 0,
+        Size = UDim2.new(1, 0, 0, 58),
+        ZIndex = 4,
+    }, frame)
+    self.Header = header
+
+    local titleMark = create("Frame", {
+        Name = "Mark",
+        Position = UDim2.fromOffset(17, 18),
+        Size = UDim2.fromOffset(22, 22),
+        BackgroundColor3 = THEME.Component,
+        BorderSizePixel = 0,
+        ZIndex = 5,
+    }, header)
+    corner(titleMark, 7)
+    stroke(titleMark, THEME.Border, 0.25, 1)
+    local markText = resolveIcon(self.Config.Icon)
+    if markText == "" then markText = "N" end
+    local markLabel = label(titleMark, markText, 12, THEME.Text, Enum.Font.GothamBold, 22)
+    markLabel.TextXAlignment = Enum.TextXAlignment.Center
+
+    local titleLabel = label(header, self.Config.Title or "NOVA UI", 14, THEME.Text, Enum.Font.GothamSemibold, 20)
+    titleLabel.Name = "WindowTitle"
+    titleLabel.Position = UDim2.fromOffset(49, 10)
+    titleLabel.Size = UDim2.new(1, -150, 0, 20)
+    self.TitleLabel = titleLabel
+
+    local subtitleText = self.Config.Subtitle
+    if subtitleText == nil and self.Config.Author ~= nil then
+        subtitleText = "by " .. tostring(self.Config.Author)
+    end
+    local subtitleLabel = label(header, subtitleText or "Premium Interface Framework", 10, THEME.MutedText, Enum.Font.Gotham, 16)
+    subtitleLabel.Name = "WindowSubtitle"
+    subtitleLabel.Position = UDim2.fromOffset(49, 30)
+    subtitleLabel.Size = UDim2.new(1, -150, 0, 16)
+    self.SubtitleLabel = subtitleLabel
+
+    local dragHandle = create("TextButton", {
+        Name = "DragHandle",
+        BackgroundTransparency = 1,
+        Text = "",
+        AutoButtonColor = false,
+        Position = UDim2.fromOffset(0, 0),
+        Size = UDim2.new(1, -100, 1, 0),
+        ZIndex = 6,
+    }, header)
+    self.DragHandle = dragHandle
+
+    local minimize = buttonBase(header, "–", UDim2.fromOffset(30, 30), THEME.Surface)
+    minimize.Name = "Minimize"
+    minimize.Position = UDim2.new(1, -75, 0, 14)
+    minimize.Size = UDim2.fromOffset(30, 30)
+    minimize.TextSize = 18
+    minimize.ZIndex = 8
+    self.MinimizeButton = minimize
+
+    local close = buttonBase(header, "×", UDim2.fromOffset(30, 30), THEME.Surface)
+    close.Name = "Close"
+    close.Position = UDim2.new(1, -38, 0, 14)
+    close.Size = UDim2.fromOffset(30, 30)
+    close.TextSize = 18
+    close.ZIndex = 8
+    self.CloseButton = close
+
+    local headerSeparator = create("Frame", {
+        Name = "Separator",
+        BackgroundColor3 = THEME.Border,
+        BackgroundTransparency = 0.45,
+        BorderSizePixel = 0,
+        Position = UDim2.new(0, 0, 1, -1),
+        Size = UDim2.new(1, 0, 0, 1),
+        ZIndex = 5,
+    }, header)
+
+    local body = create("Frame", {
+        Name = "Body",
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        Position = UDim2.fromOffset(0, 58),
+        Size = UDim2.new(1, 0, 1, -58),
+        ZIndex = 3,
+    }, frame)
+    self.Body = body
+
+    local sidebar = create("Frame", {
+        Name = "Sidebar",
+        BackgroundColor3 = THEME.Surface,
+        BorderSizePixel = 0,
+        Size = UDim2.new(0, 176, 1, 0),
+        ZIndex = 3,
+    }, body)
+    self.Sidebar = sidebar
+    padding(sidebar, 10, 10, 14, 12)
+
+    local sideLayout = create("UIListLayout", {
+        SortOrder = Enum.SortOrder.LayoutOrder,
+        Padding = UDim.new(0, 7),
+    }, sidebar)
+    self.SidebarLayout = sideLayout
+
+    local sidebarFooter = label(sidebar, "DESIGNED FOR ROBLOX", 9, THEME.MutedText, Enum.Font.GothamMedium, 16)
+    sidebarFooter.Name = "Footer"
+    sidebarFooter.LayoutOrder = 9999
+    sidebarFooter.TextXAlignment = Enum.TextXAlignment.Center
+
+    local content = create("Frame", {
+        Name = "Content",
+        BackgroundColor3 = THEME.Background,
+        BorderSizePixel = 0,
+        Position = UDim2.fromOffset(176, 0),
+        Size = UDim2.new(1, -176, 1, 0),
+        ClipsDescendants = true,
+        ZIndex = 3,
+    }, body)
+    self.Content = content
+
+    local mobileNav = create("ScrollingFrame", {
+        Name = "MobileNavigation",
+        BackgroundColor3 = THEME.Surface,
+        BorderSizePixel = 0,
+        Position = UDim2.new(0, 0, 1, -54),
+        Size = UDim2.new(1, 0, 0, 54),
+        CanvasSize = UDim2.new(0, 0, 0, 0),
+        AutomaticCanvasSize = Enum.AutomaticSize.X,
+        ScrollBarThickness = 0,
+        ScrollingDirection = Enum.ScrollingDirection.X,
+        Visible = false,
+        ZIndex = 5,
+    }, body)
+    self.MobileNav = mobileNav
+    padding(mobileNav, 10, 10, 8, 8)
+    create("UIListLayout", {
+        FillDirection = Enum.FillDirection.Horizontal,
+        SortOrder = Enum.SortOrder.LayoutOrder,
+        Padding = UDim.new(0, 7),
+        VerticalAlignment = Enum.VerticalAlignment.Center,
+    }, mobileNav)
+
+    local toastHolder = create("Frame", {
+        Name = "Notifications",
+        BackgroundTransparency = 1,
+        AnchorPoint = Vector2.new(1, 0),
+        Position = UDim2.new(1, -14, 0, 14),
+        Size = UDim2.fromOffset(310, 300),
+        ZIndex = 100,
+    }, root)
+    create("UIListLayout", {
+        SortOrder = Enum.SortOrder.LayoutOrder,
+        HorizontalAlignment = Enum.HorizontalAlignment.Right,
+        VerticalAlignment = Enum.VerticalAlignment.Top,
+        Padding = UDim.new(0, 8),
+    }, toastHolder)
+    self.ToastHolder = toastHolder
+
+    self:_setupDragging()
+    self:_setupHeaderButtons()
+end
+
+function WindowMethods:_setupHeaderButtons()
+    self:_connect(self.MinimizeButton.Activated, function()
+        self:SetMinimized(not self._minimized)
+    end)
+    self:_connect(self.CloseButton.Activated, function()
+        self:Close()
+    end)
+
+    for _, button in ipairs({ self.MinimizeButton, self.CloseButton }) do
+        self:_connect(button.MouseEnter, function()
+            if not UserInputService.TouchEnabled then
+                self:_tween(button, TWEEN_FAST, { BackgroundColor3 = THEME.Hover })
+            end
+        end)
+        self:_connect(button.MouseLeave, function()
+            self:_tween(button, TWEEN_FAST, { BackgroundColor3 = THEME.Surface })
+        end)
+    end
+end
+
+function WindowMethods:_setupDragging()
+    local dragging = false
+    local dragInput = nil
+    local dragStart = nil
+    local startPosition = nil
+
+    self:_connect(self.DragHandle.InputBegan, function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            dragging = true
+            dragInput = input.UserInputType == Enum.UserInputType.Touch and input or nil
+            dragStart = input.Position
+            startPosition = self.Frame.Position
+        end
+    end)
+
+    self:_connect(UserInputService.InputChanged, function(input)
+        local isMouseMove = input.UserInputType == Enum.UserInputType.MouseMovement
+        local isTouchMove = dragInput ~= nil and input == dragInput
+        if dragging and (isMouseMove or isTouchMove) and not self._destroyed then
+            local delta = input.Position - dragStart
+            local rootSize = self.Root.AbsoluteSize
+            local frameSize = self.Frame.AbsoluteSize
+            local x = startPosition.X.Offset + delta.X
+            local y = startPosition.Y.Offset + delta.Y
+            x = clamp(x, 0, math.max(0, rootSize.X - frameSize.X))
+            y = clamp(y, 0, math.max(0, rootSize.Y - frameSize.Y))
+            self.Frame.Position = UDim2.fromOffset(x, y)
+            self._userMoved = true
+        end
+    end)
+
+    self:_connect(UserInputService.InputEnded, function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or (dragInput and input == dragInput) then
+            dragging = false
+            dragInput = nil
+        end
+    end)
+end
+
+function WindowMethods:_refreshLayout(instant)
+    if self._destroyed then
+        return
+    end
+    local area = self.Root.AbsoluteSize
+    local areaW = math.max(1, area.X)
+    local areaH = math.max(1, area.Y)
+    -- A landscape phone can be wide but still very short. Treat it as mobile too.
+    local mobile = areaW < 620 or (UserInputService.TouchEnabled and areaH < 480 and areaW < 920)
+    local tablet = not mobile and (areaW < 920 or (UserInputService.TouchEnabled and areaW < 1100))
+    self._isMobile = mobile
+    self._isTablet = tablet
+
+    local scale = 1
+    if self.Responsive and not mobile then
+        scale = clamp(math.min(areaW / 1080, areaH / 760), 0.88, 1)
+    end
+    self.UIScale.Scale = scale
+    self._targetScale = scale
+
+    local targetW, targetH
+    local preferredSize = self.Config.Size or UDim2.fromOffset(760, 560)
+    local preferredW = (typeof(preferredSize) == "UDim2" and preferredSize.X.Offset > 0) and preferredSize.X.Offset or nil
+    local preferredH = (typeof(preferredSize) == "UDim2" and preferredSize.Y.Offset > 0) and preferredSize.Y.Offset or nil
+    if mobile then
+        -- Dedicated phone layout: nearly full-screen, no desktop sidebar, no down-scaling.
+        targetW = math.max(1, math.min(areaW - 16, 520))
+        targetH = math.max(1, math.min(areaH - 16, 820))
+    elseif tablet then
+        targetW = math.min(areaW * 0.92, preferredW or 820)
+        targetH = math.min(areaH * 0.90, preferredH or 680)
+    else
+        targetW = math.min(areaW * 0.88, preferredW or 900)
+        targetH = math.min(areaH * 0.88, preferredH or 680)
+    end
+
+    -- UIScale changes the rendered size, so offset dimensions compensate for it.
+    local actualW = targetW / scale
+    local actualH = targetH / scale
+    self._expandedSize = UDim2.fromOffset(actualW, actualH)
+    local displayedH = self._minimized and 58 or actualH
+
+    local currentPos = self.Frame.Position
+    local x, y
+    if self._userMoved then
+        x = clamp(currentPos.X.Offset, 0, math.max(0, areaW - targetW))
+        y = clamp(currentPos.Y.Offset, 0, math.max(0, areaH - displayedH * scale))
+    else
+        x = (areaW - targetW) / 2
+        y = (areaH - displayedH * scale) / 2
+    end
+
+    local targetSize = UDim2.fromOffset(actualW, self._minimized and 58 or actualH)
+    local targetPosition = UDim2.fromOffset(x, y)
+    if instant then
+        self.Frame.Size = targetSize
+        self.Frame.Position = targetPosition
+        self.Shadow.Size = UDim2.fromOffset(targetW, displayedH * scale)
+        self.Shadow.Position = UDim2.fromOffset(x + targetW / 2, y + displayedH * scale / 2)
+    else
+        if self._layoutTween then
+            self._layoutTween:Cancel()
+        end
+        self._layoutTween = self:_tween(self.Frame, TWEEN_MEDIUM, {
+            Size = targetSize,
+            Position = targetPosition,
+        })
+        self:_tween(self.Shadow, TWEEN_MEDIUM, {
+            Size = UDim2.fromOffset(targetW, displayedH * scale),
+            Position = UDim2.fromOffset(x + targetW / 2, y + displayedH * scale / 2),
+        })
+    end
+
+    local configuredSideWidth = tonumber(self.Config.SideBarWidth) or 176
+    local sideW = mobile and 0 or (tablet and math.min(145, configuredSideWidth) or configuredSideWidth)
+    local bottomH = mobile and 54 or 0
+    self.Sidebar.Visible = not mobile
+    self.MobileNav.Visible = mobile
+    self.Sidebar.Size = UDim2.new(0, sideW, 1, 0)
+    self.Content.Position = UDim2.fromOffset(sideW, 0)
+    self.Content.Size = UDim2.new(1, -sideW, 1, -bottomH)
+    self.MobileNav.Position = UDim2.new(0, 0, 1, -bottomH)
+    self.MobileNav.Size = UDim2.new(1, 0, 0, bottomH)
+
+    self.TitleLabel.Size = UDim2.new(1, mobile and -150 or -150, 0, 20)
+    self.SubtitleLabel.Visible = not mobile
+    self.MinimizeButton.Size = UDim2.fromOffset(mobile and 28 or 30, mobile and 28 or 30)
+    self.CloseButton.Size = UDim2.fromOffset(mobile and 28 or 30, mobile and 28 or 30)
+    self.MinimizeButton.Position = UDim2.new(1, mobile and -70 or -75, 0, mobile and 15 or 14)
+    self.CloseButton.Position = UDim2.new(1, mobile and -36 or -38, 0, mobile and 15 or 14)
+    self.ToastHolder.Size = UDim2.fromOffset(math.min(310, math.max(1, areaW - 24)), 300)
+    self.ToastHolder.Position = UDim2.new(1, -12, 0, 12)
+
+    for _, tab in ipairs(self.Tabs) do
+        tab.NavButton.Size = mobile and UDim2.fromOffset(116, 36) or UDim2.new(1, 0, 0, 38)
+        tab.NavButton.TextSize = mobile and 11 or (tablet and 11 or 12)
+        tab.PageHeaderTitle.TextSize = mobile and 18 or 20
+        tab.PageHeaderDescription.TextSize = mobile and 11 or 12
+    end
+
+    if self._minimized then
+        self.Body.Visible = false
+    else
+        self.Body.Visible = true
+    end
+end
+
+function WindowMethods:SetMinimized(minimized)
+    if self._destroyed or self._minimized == minimized then
+        return
+    end
+    self._minimized = minimized
+    local scale = self.UIScale.Scale
+    local goalSize
+    if minimized then
+        self.Body.Visible = false
+        goalSize = UDim2.fromOffset(self._expandedSize.X.Offset, 58)
+    else
+        self.Body.Visible = true
+        goalSize = self._expandedSize
+    end
+    self:_tween(self.Frame, TWEEN_MEDIUM, { Size = goalSize })
+    local displayedHeight = (minimized and 58 or self._expandedSize.Y.Offset) * scale
+    self:_tween(self.Shadow, TWEEN_MEDIUM, {
+        Size = UDim2.fromOffset(self.Frame.AbsoluteSize.X, displayedHeight),
+        Position = UDim2.fromOffset(self.Frame.Position.X.Offset + self.Frame.AbsoluteSize.X / 2,
+            self.Frame.Position.Y.Offset + displayedHeight / 2),
+    })
+    self.MinimizeButton.Text = minimized and "+" or "–"
+end
+
+function WindowMethods:SetVisible(visible)
+    if not self._destroyed and self.Gui then
+        self.Gui.Enabled = visible and true or false
+    end
+end
+
+function WindowMethods:Open()
+    self:SetVisible(true)
+end
+
+function WindowMethods:Toggle()
+    if self._destroyed or not self.Gui then return end
+    self:SetVisible(not self.Gui.Enabled)
+end
+
+function WindowMethods:Minimize()
+    self:SetMinimized(true)
+end
+
+function WindowMethods:Restore()
+    self:SetMinimized(false)
+end
+
+function WindowMethods:SelectTab(tabOrName)
+    if self._destroyed then
+        return
+    end
+    local selected
+    for _, tab in ipairs(self.Tabs) do
+        if tab == tabOrName or tab.Name == tabOrName then
+            selected = tab
+            break
+        end
+    end
+    if not selected then
+        return
+    end
+
+    self._activeTab = selected
+    for _, tab in ipairs(self.Tabs) do
+        local active = tab == selected
+        tab.Page.Visible = active
+        tab.NavButton.BackgroundColor3 = active and THEME.Hover or THEME.Surface
+        tab.NavButton.TextColor3 = active and THEME.Text or THEME.SecondaryText
+        tab.MobileButton.BackgroundColor3 = active and THEME.Hover or THEME.Surface
+        tab.MobileButton.TextColor3 = active and THEME.Text or THEME.SecondaryText
+        if tab.NavStroke then
+            tab.NavStroke.Transparency = active and 0.08 or 1
+        end
+        if tab.MobileStroke then
+            tab.MobileStroke.Transparency = active and 0.08 or 1
+        end
+    end
+    selected.Page.Position = UDim2.fromOffset(6, 0)
+    self:_tween(selected.Page, TWEEN_MEDIUM, { Position = UDim2.fromOffset(0, 0) })
+end
+
+function WindowMethods:CreateTab(options)
+    options = options or {}
+    local tabName = tostring(options.Name or ("Tab " .. tostring(#self.Tabs + 1)))
+    local tab = setmetatable({
+        Window = self,
+        Name = tabName,
+        _searchables = {},
+        _layoutCounter = 0,
+    }, TabMethods)
+
+    local resolvedIcon = resolveIcon(options.Icon)
+    local navButton = buttonBase(self.Sidebar, (resolvedIcon ~= "" and (resolvedIcon .. "   ") or "") .. tabName,
+        UDim2.new(1, 0, 0, 38), THEME.Surface)
+    navButton.Name = "Tab_" .. tostring(#self.Tabs + 1)
+    navButton.LayoutOrder = #self.Tabs + 1
+    navButton.TextXAlignment = Enum.TextXAlignment.Left
+    navButton.TextSize = 12
+    padding(navButton, 12, 8, 0, 0)
+    local navStroke = stroke(navButton, THEME.White, 1, 1)
+    tab.NavButton = navButton
+    tab.NavStroke = navStroke
+
+    local mobileButton = buttonBase(self.MobileNav, (resolvedIcon ~= "" and (resolvedIcon .. "  ") or "") .. tabName,
+        UDim2.fromOffset(116, 36), THEME.Surface)
+    mobileButton.Name = "MobileTab_" .. tostring(#self.Tabs + 1)
+    mobileButton.LayoutOrder = #self.Tabs + 1
+    mobileButton.TextSize = 11
+    mobileButton.TextXAlignment = Enum.TextXAlignment.Center
+    tab.MobileButton = mobileButton
+    tab.MobileStroke = stroke(mobileButton, THEME.White, 1, 1)
+
+    -- Both navigation layouts share the same selection state.
+    self:_connect(tab.NavButton.Activated, function() self:SelectTab(tab) end)
+    self:_connect(tab.MobileButton.Activated, function() self:SelectTab(tab) end)
+
+    local page = create("Frame", {
+        Name = "Page_" .. tostring(#self.Tabs + 1),
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        Position = UDim2.fromOffset(0, 0),
+        Size = UDim2.fromScale(1, 1),
+        Visible = false,
+        ZIndex = 4,
+    }, self.Content)
+    tab.Page = page
+
+    local pageHeader = create("Frame", {
+        Name = "PageHeader",
+        BackgroundTransparency = 1,
+        Position = UDim2.fromOffset(20, 17),
+        Size = UDim2.new(1, -40, 0, 54),
+    }, page)
+    tab.PageHeader = pageHeader
+    local pageTitle = label(pageHeader, tabName, 20, THEME.Text, Enum.Font.GothamSemibold, 25)
+    pageTitle.Name = "PageTitle"
+    tab.PageHeaderTitle = pageTitle
+    local pageDescription = label(pageHeader, options.Description or "A carefully arranged collection of controls.", 11,
+        THEME.MutedText, Enum.Font.Gotham, 18)
+    pageDescription.Name = "PageDescription"
+    pageDescription.Position = UDim2.fromOffset(0, 27)
+    tab.PageHeaderDescription = pageDescription
+
+    local scroll = create("ScrollingFrame", {
+        Name = "Components",
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        Position = UDim2.fromOffset(0, 78),
+        Size = UDim2.new(1, 0, 1, -78),
+        CanvasSize = UDim2.new(0, 0, 0, 0),
+        AutomaticCanvasSize = Enum.AutomaticSize.Y,
+        ScrollBarThickness = 3,
+        ScrollBarImageColor3 = THEME.MutedText,
+        ScrollBarImageTransparency = 0.25,
+        ScrollingDirection = Enum.ScrollingDirection.Y,
+        ClipsDescendants = true,
+    }, page)
+    tab.Scroll = scroll
+    padding(scroll, 20, 20, 4, 20)
+    local itemLayout = create("UIListLayout", {
+        SortOrder = Enum.SortOrder.LayoutOrder,
+        Padding = UDim.new(0, 10),
+    }, scroll)
+    tab.ItemLayout = itemLayout
+
+    table.insert(self.Tabs, tab)
+    self:_connect(navButton.MouseEnter, function()
+        if not UserInputService.TouchEnabled and self._activeTab ~= tab then
+            self:_tween(navButton, TWEEN_FAST, { BackgroundColor3 = THEME.Hover })
+        end
+    end)
+    self:_connect(navButton.MouseLeave, function()
+        if self._activeTab ~= tab then
+            self:_tween(navButton, TWEEN_FAST, { BackgroundColor3 = THEME.Surface })
+        end
+    end)
+    self:_connect(mobileButton.MouseEnter, function()
+        if not UserInputService.TouchEnabled and self._activeTab ~= tab then
+            self:_tween(mobileButton, TWEEN_FAST, { BackgroundColor3 = THEME.Hover })
+        end
+    end)
+    self:_connect(mobileButton.MouseLeave, function()
+        if self._activeTab ~= tab then
+            self:_tween(mobileButton, TWEEN_FAST, { BackgroundColor3 = THEME.Surface })
+        end
+    end)
+
+    self:_refreshLayout(true)
+    if #self.Tabs == 1 then
+        self:SelectTab(tab)
+    end
+    return tab
+end
+
+function TabMethods:_nextOrder()
+    self._layoutCounter = (self._layoutCounter or 0) + 1
+    return self._layoutCounter
+end
+
+function TabMethods:_makeCard(name, description, searchable)
+    local order = self:_nextOrder()
+    local card = create("Frame", {
+        Name = "Component_" .. tostring(name or "Item"),
+        BackgroundColor3 = THEME.Surface,
+        BorderSizePixel = 0,
+        Size = UDim2.new(1, 0, 0, 0),
+        AutomaticSize = Enum.AutomaticSize.Y,
+        ClipsDescendants = false,
+        LayoutOrder = order,
+    }, self.Scroll)
+    corner(card, 12)
+    stroke(card, THEME.Border, 0.3, 1)
+    padding(card, 13, 13, 11, 11)
+    create("UIListLayout", {
+        SortOrder = Enum.SortOrder.LayoutOrder,
+        Padding = UDim.new(0, 7),
+    }, card)
+
+    if name and name ~= "" then
+        local title = label(card, tostring(name), 12, THEME.Text, Enum.Font.GothamMedium, 18)
+        title.Name = "ComponentTitle"
+        title.LayoutOrder = 1
+    end
+    if description and description ~= "" then
+        local desc = create("TextLabel", {
+            Name = "Description",
+            BackgroundTransparency = 1,
+            BorderSizePixel = 0,
+            Size = UDim2.new(1, 0, 0, 0),
+            AutomaticSize = Enum.AutomaticSize.Y,
+            Font = Enum.Font.Gotham,
+            Text = tostring(description),
+            TextColor3 = THEME.MutedText,
+            TextSize = 10,
+            TextWrapped = true,
+            TextXAlignment = Enum.TextXAlignment.Left,
+            TextYAlignment = Enum.TextYAlignment.Top,
+            LayoutOrder = 2,
+        }, card)
+    end
+
+    if searchable ~= false then
+        card:SetAttribute("SearchName", string.lower(tostring(name or "")))
+        table.insert(self._searchables, card)
+    end
+    return card
+end
+
+local function makeControl(parent, height, automatic)
+    return create("Frame", {
+        Name = "Control",
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        Size = UDim2.new(1, 0, 0, height or 34),
+        AutomaticSize = automatic and Enum.AutomaticSize.Y or Enum.AutomaticSize.None,
+        LayoutOrder = 3,
+    }, parent)
+end
+
+function TabMethods:CreateButton(options)
+    options = options or {}
+    local card = self:_makeCard(options.Name or "Button", options.Description)
+    local control = makeControl(card, 36)
+    local button = buttonBase(control, options.Text or "Click to preview", UDim2.new(1, 0, 1, 0), THEME.Component)
+    button.TextSize = 11
+    button.Activated:Connect(function()
+        self.Window:_safeCallback(options.Callback)
+        local scale = create("UIScale", { Scale = 0.98 }, button)
+        self.Window:_tween(scale, TWEEN_FAST, { Scale = 1 })
+        self.Window:_tween(button, TWEEN_FAST, { BackgroundColor3 = THEME.Hover })
+        task.delay(0.16, function()
+            if button.Parent then
+                self.Window:_tween(button, TWEEN_FAST, { BackgroundColor3 = THEME.Component })
+                scale:Destroy()
+            end
+        end)
+    end)
+    self.Window:_connect(button.MouseEnter, function()
+        if not UserInputService.TouchEnabled then
+            self.Window:_tween(button, TWEEN_FAST, { BackgroundColor3 = THEME.Hover })
+        end
+    end)
+    self.Window:_connect(button.MouseLeave, function()
+        self.Window:_tween(button, TWEEN_FAST, { BackgroundColor3 = THEME.Component })
+    end)
+    return button
+end
+
+function TabMethods:CreateToggle(options)
+    options = options or {}
+    local card = self:_makeCard(options.Name or "Toggle", options.Description)
+    local control = makeControl(card, 30)
+    local state = options.Default == true
+    local switch = create("TextButton", {
+        Name = "Switch",
+        AutoButtonColor = false,
+        BackgroundColor3 = state and THEME.Hover or THEME.Component,
+        BorderSizePixel = 0,
+        Position = UDim2.new(1, -44, 0, 2),
+        Size = UDim2.fromOffset(42, 25),
+        Text = "",
+    }, control)
+    corner(switch, 20)
+    stroke(switch, THEME.Border, 0.35, 1)
+    local knob = create("Frame", {
+        Name = "Knob",
+        BackgroundColor3 = state and THEME.White or THEME.SecondaryText,
+        BorderSizePixel = 0,
+        Position = state and UDim2.fromOffset(21, 4) or UDim2.fromOffset(4, 4),
+        Size = UDim2.fromOffset(17, 17),
+    }, switch)
+    corner(knob, 20)
+    local stateText = label(control, state and "On" or "Off", 10, THEME.MutedText, Enum.Font.Gotham, 24)
+    stateText.Size = UDim2.new(1, -52, 1, 0)
+
+    local function setState(value, fireCallback)
+        state = value == true
+        self.Window:_tween(switch, TWEEN_FAST, { BackgroundColor3 = state and THEME.Hover or THEME.Component })
+        self.Window:_tween(knob, TWEEN_FAST, {
+            Position = state and UDim2.fromOffset(21, 4) or UDim2.fromOffset(4, 4),
+            BackgroundColor3 = state and THEME.White or THEME.SecondaryText,
+        })
+        stateText.Text = state and "On" or "Off"
+        if fireCallback then
+            self.Window:_safeCallback(options.Callback, state)
+        end
+    end
+    switch.Activated:Connect(function() setState(not state, true) end)
+    return { SetValue = setState, GetValue = function() return state end, Instance = switch }
+end
+
+function TabMethods:CreateSlider(options)
+    options = options or {}
+    local minimum = tonumber(options.Min) or 0
+    local maximum = tonumber(options.Max) or 100
+    if maximum <= minimum then maximum = minimum + 1 end
+    local value = clamp(tonumber(options.Default) or minimum, minimum, maximum)
+    local card = self:_makeCard(options.Name or "Slider", options.Description)
+    local control = makeControl(card, 38)
+    local valueLabel = label(control, formatNumber(value), 11, THEME.SecondaryText, Enum.Font.GothamMedium, 17)
+    valueLabel.Size = UDim2.fromOffset(58, 17)
+    valueLabel.Position = UDim2.new(1, -58, 0, 0)
+    valueLabel.TextXAlignment = Enum.TextXAlignment.Right
+
+    local track = create("TextButton", {
+        Name = "Track",
+        AutoButtonColor = false,
+        BackgroundColor3 = THEME.Component,
+        BorderSizePixel = 0,
+        Position = UDim2.fromOffset(0, 24),
+        Size = UDim2.new(1, 0, 0, 7),
+        Text = "",
+    }, control)
+    corner(track, 10)
+    local percent = (value - minimum) / (maximum - minimum)
+    local fill = create("Frame", {
+        Name = "Fill",
+        BackgroundColor3 = THEME.SecondaryText,
+        BorderSizePixel = 0,
+        Size = UDim2.new(percent, 0, 1, 0),
+    }, track)
+    corner(fill, 10)
+    local knob = create("Frame", {
+        Name = "Knob",
+        AnchorPoint = Vector2.new(0.5, 0.5),
+        Position = UDim2.new(percent, 0, 0.5, 0),
+        Size = UDim2.fromOffset(14, 14),
+        BackgroundColor3 = THEME.White,
+        BorderSizePixel = 0,
+    }, track)
+    corner(knob, 10)
+
+    local dragging = false
+    local function setValue(newValue, fireCallback)
+        value = clamp(tonumber(newValue) or minimum, minimum, maximum)
+        local p = (value - minimum) / (maximum - minimum)
+        valueLabel.Text = formatNumber(value)
+        self.Window:_tween(fill, TWEEN_FAST, { Size = UDim2.new(p, 0, 1, 0) })
+        self.Window:_tween(knob, TWEEN_FAST, { Position = UDim2.new(p, 0, 0.5, 0) })
+        if fireCallback then self.Window:_safeCallback(options.Callback, value) end
+    end
+    local function fromX(x)
+        local width = math.max(1, track.AbsoluteSize.X)
+        local p = clamp((x - track.AbsolutePosition.X) / width, 0, 1)
+        setValue(minimum + (maximum - minimum) * p, true)
+    end
+    self.Window:_connect(track.InputBegan, function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            dragging = true
+            fromX(input.Position.X)
+        end
+    end)
+    self.Window:_connect(UserInputService.InputChanged, function(input)
+        if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+            fromX(input.Position.X)
+        end
+    end)
+    self.Window:_connect(UserInputService.InputEnded, function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            dragging = false
+        end
+    end)
+    return { SetValue = setValue, GetValue = function() return value end, Instance = track }
+end
+
+function TabMethods:CreateDropdown(options)
+    options = options or {}
+    local values = options.Options or { "Option One", "Option Two", "Option Three" }
+    local selected = options.Default or values[1] or "Select an option"
+    local card = self:_makeCard(options.Name or "Dropdown", options.Description)
+    local control = makeControl(card, 0, true)
+    local layout = create("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 6) }, control)
+    control.AutomaticSize = Enum.AutomaticSize.Y
+    local main = buttonBase(control, tostring(selected) .. "     ▾", UDim2.new(1, 0, 0, 36), THEME.Component)
+    main.LayoutOrder = 1
+    main.TextXAlignment = Enum.TextXAlignment.Left
+    padding(main, 11, 10, 0, 0)
+    local list = create("ScrollingFrame", {
+        Name = "Options",
+        BackgroundColor3 = THEME.Component,
+        BorderSizePixel = 0,
+        Size = UDim2.new(1, 0, 0, 0),
+        CanvasSize = UDim2.new(0, 0, 0, 0),
+        AutomaticCanvasSize = Enum.AutomaticSize.Y,
+        ScrollingDirection = Enum.ScrollingDirection.Y,
+        ScrollBarThickness = 2,
+        ScrollBarImageColor3 = THEME.MutedText,
+        ClipsDescendants = true,
+        LayoutOrder = 2,
+    }, control)
+    corner(list, 9)
+    stroke(list, THEME.Border, 0.4, 1)
+    padding(list, 5, 5, 5, 5)
+    local optionLayout = create("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 3) }, list)
+    local opened = false
+
+    local function setOpen(value)
+        opened = value
+        local targetHeight = opened and (math.min(#values, 5) * 31 + 10) or 0
+        self.Window:_tween(list, TWEEN_MEDIUM, { Size = UDim2.new(1, 0, 0, targetHeight) })
+        main.Text = tostring(selected) .. (opened and "     ▴" or "     ▾")
+    end
+    local function choose(value)
+        selected = value
+        main.Text = tostring(selected) .. (opened and "     ▴" or "     ▾")
+        setOpen(false)
+        self.Window:_safeCallback(options.Callback, selected)
+    end
+    for index, item in ipairs(values) do
+        local optionButton = buttonBase(list, tostring(item), UDim2.new(1, 0, 0, 28), THEME.Component)
+        optionButton.LayoutOrder = index
+        optionButton.TextXAlignment = Enum.TextXAlignment.Left
+        optionButton.TextSize = 11
+        padding(optionButton, 8, 6, 0, 0)
+        optionButton.Activated:Connect(function() choose(item) end)
+        self.Window:_connect(optionButton.MouseEnter, function()
+            if not UserInputService.TouchEnabled then self.Window:_tween(optionButton, TWEEN_FAST, { BackgroundColor3 = THEME.Hover }) end
+        end)
+        self.Window:_connect(optionButton.MouseLeave, function()
+            self.Window:_tween(optionButton, TWEEN_FAST, { BackgroundColor3 = THEME.Component })
+        end)
+    end
+    main.Activated:Connect(function() setOpen(not opened) end)
+    return { SetValue = choose, GetValue = function() return selected end, Instance = main }
+end
+
+function TabMethods:CreateMultiDropdown(options)
+    options = options or {}
+    local values = options.Options or { "Option One", "Option Two", "Option Three" }
+    local selected = {}
+    for _, item in ipairs(options.Default or {}) do selected[item] = true end
+    local card = self:_makeCard(options.Name or "Multi-select Dropdown", options.Description)
+    local control = makeControl(card, 0, true)
+    create("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 6) }, control)
+    control.AutomaticSize = Enum.AutomaticSize.Y
+    local function summary()
+        local list = {}
+        for _, item in ipairs(values) do if selected[item] then table.insert(list, tostring(item)) end end
+        if #list == 0 then
+            return "Choose multiple options"
+        elseif #list == 1 then
+            return list[1]
+        end
+        return tostring(#list) .. " selected"
+    end
+    local main = buttonBase(control, summary() .. "     ▾", UDim2.new(1, 0, 0, 36), THEME.Component)
+    main.LayoutOrder = 1
+    main.TextXAlignment = Enum.TextXAlignment.Left
+    main.TextSize = 10
+    padding(main, 11, 8, 0, 0)
+    local list = create("ScrollingFrame", {
+        Name = "Options",
+        BackgroundColor3 = THEME.Component,
+        BorderSizePixel = 0,
+        Size = UDim2.new(1, 0, 0, 0),
+        CanvasSize = UDim2.new(0, 0, 0, 0),
+        AutomaticCanvasSize = Enum.AutomaticSize.Y,
+        ScrollingDirection = Enum.ScrollingDirection.Y,
+        ScrollBarThickness = 2,
+        ScrollBarImageColor3 = THEME.MutedText,
+        ClipsDescendants = true,
+        LayoutOrder = 2,
+    }, control)
+    corner(list, 9)
+    stroke(list, THEME.Border, 0.4, 1)
+    padding(list, 5, 5, 5, 5)
+    create("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 3) }, list)
+    local opened = false
+    local optionButtons = {}
+    local function setOpen(value)
+        opened = value
+        self.Window:_tween(list, TWEEN_MEDIUM, { Size = UDim2.new(1, 0, 0, opened and (math.min(#values, 5) * 31 + 10) or 0) })
+        main.Text = summary() .. (opened and "     ▴" or "     ▾")
+    end
+    local function notify()
+        local result = {}
+        for _, item in ipairs(values) do if selected[item] then table.insert(result, item) end end
+        self.Window:_safeCallback(options.Callback, result)
+        main.Text = summary() .. (opened and "     ▴" or "     ▾")
+    end
+    for index, item in ipairs(values) do
+        local optionButton = buttonBase(list, "", UDim2.new(1, 0, 0, 28), THEME.Component)
+        optionButton.LayoutOrder = index
+        optionButton.TextXAlignment = Enum.TextXAlignment.Left
+        optionButton.TextSize = 11
+        optionButton.Text = (selected[item] and "✓   " or "      ") .. tostring(item)
+        optionButtons[item] = optionButton
+        optionButton.Activated:Connect(function()
+            selected[item] = not selected[item]
+            optionButton.Text = (selected[item] and "✓   " or "      ") .. tostring(item)
+            notify()
+        end)
+    end
+    main.Activated:Connect(function() setOpen(not opened) end)
+    return {
+        GetValue = function()
+            local result = {}
+            for _, item in ipairs(values) do if selected[item] then table.insert(result, item) end end
+            return result
+        end,
+        SetValue = function(items)
+            table.clear(selected)
+            for _, item in ipairs(items or {}) do selected[item] = true end
+            for item, optionButton in pairs(optionButtons) do
+                optionButton.Text = (selected[item] and "✓   " or "      ") .. tostring(item)
+            end
+            notify()
+        end,
+        Instance = main,
+    }
+end
+
+function TabMethods:CreateTextbox(options)
+    options = options or {}
+    local card = self:_makeCard(options.Name or "Textbox", options.Description)
+    local control = makeControl(card, 36)
+    local box = create("TextBox", {
+        Name = "Input",
+        BackgroundColor3 = THEME.Component,
+        BorderSizePixel = 0,
+        ClearTextOnFocus = false,
+        Size = UDim2.new(1, 0, 1, 0),
+        Font = Enum.Font.Gotham,
+        PlaceholderText = options.Placeholder or "Type something...",
+        PlaceholderColor3 = THEME.MutedText,
+        Text = options.Default or "",
+        TextColor3 = THEME.Text,
+        TextSize = 11,
+        TextXAlignment = Enum.TextXAlignment.Left,
+    }, control)
+    corner(box, 9)
+    stroke(box, THEME.Border, 0.38, 1)
+    padding(box, 11, 10, 0, 0)
+    self.Window:_connect(box.FocusLost, function(enterPressed)
+        self.Window:_safeCallback(options.Callback, box.Text, enterPressed)
+    end)
+    return { SetValue = function(value) box.Text = tostring(value) end, GetValue = function() return box.Text end, Instance = box }
+end
+
+function TabMethods:CreateKeybind(options)
+    options = options or {}
+    local key = options.Default or Enum.KeyCode.RightShift
+    local capturing = false
+    local card = self:_makeCard(options.Name or "Keybind", options.Description)
+    local control = makeControl(card, 34)
+    local keyButton = buttonBase(control, key.Name or tostring(key), UDim2.fromOffset(116, 32), THEME.Component)
+    keyButton.AnchorPoint = Vector2.new(1, 0)
+    keyButton.Position = UDim2.new(1, 0, 0, 0)
+    keyButton.TextSize = 11
+    local info = label(control, "Activation key", 10, THEME.MutedText, Enum.Font.Gotham, 32)
+    info.Size = UDim2.new(1, -126, 1, 0)
+
+    local function setKey(newKey, fireCallback)
+        key = newKey
+        keyButton.Text = newKey.Name or tostring(newKey)
+        if fireCallback then self.Window:_safeCallback(options.Callback, key) end
+    end
+    keyButton.Activated:Connect(function()
+        capturing = true
+        keyButton.Text = "Press a key..."
+    end)
+    self.Window:_connect(UserInputService.InputBegan, function(input, processed)
+        if capturing and input.UserInputType == Enum.UserInputType.Keyboard then
+            capturing = false
+            setKey(input.KeyCode, true)
+        elseif not processed and input.UserInputType == Enum.UserInputType.Keyboard and input.KeyCode == key then
+            self.Window:_safeCallback(options.OnTriggered, key)
+        end
+    end)
+    return { SetValue = setKey, GetValue = function() return key end, Instance = keyButton }
+end
+
+function TabMethods:CreateColorPicker(options)
+    options = options or {}
+    local selectedColor = typeof(options.Default) == "Color3" and options.Default or Color3.fromRGB(185, 185, 195)
+    local presets = options.Colors or {
+        Color3.fromRGB(244, 244, 245), Color3.fromRGB(190, 190, 200), Color3.fromRGB(125, 125, 137),
+        Color3.fromRGB(85, 85, 96), Color3.fromRGB(55, 55, 65), Color3.fromRGB(210, 210, 215),
+        Color3.fromRGB(145, 145, 155), Color3.fromRGB(100, 100, 110),
+    }
+    local card = self:_makeCard(options.Name or "Color Picker", options.Description)
+    local control = makeControl(card, 0, true)
+    create("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 7) }, control)
+    control.AutomaticSize = Enum.AutomaticSize.Y
+    local row = create("Frame", { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 34), LayoutOrder = 1 }, control)
+    local colorValue = label(row, "Selected color", 10, THEME.MutedText, Enum.Font.Gotham, 34)
+    colorValue.Size = UDim2.new(1, -55, 1, 0)
+    local swatch = buttonBase(row, "", UDim2.fromOffset(44, 28), selectedColor)
+    swatch.AnchorPoint = Vector2.new(1, 0.5)
+    swatch.Position = UDim2.new(1, 0, 0.5, 0)
+    swatch.BackgroundColor3 = selectedColor
+    local palette = create("Frame", {
+        Name = "Palette",
+        BackgroundColor3 = THEME.Component,
+        BorderSizePixel = 0,
+        Size = UDim2.new(1, 0, 0, 0),
+        ClipsDescendants = true,
+        LayoutOrder = 2,
+    }, control)
+    corner(palette, 9)
+    stroke(palette, THEME.Border, 0.4, 1)
+    padding(palette, 9, 9, 9, 9)
+    local grid = create("UIGridLayout", {
+        CellSize = UDim2.fromOffset(27, 27),
+        CellPadding = UDim2.fromOffset(7, 7),
+        SortOrder = Enum.SortOrder.LayoutOrder,
+    }, palette)
+    local opened = false
+    local function choose(color)
+        selectedColor = color
+        swatch.BackgroundColor3 = color
+        self.Window:_safeCallback(options.Callback, color)
+    end
+    for index, color in ipairs(presets) do
+        local colorButton = create("TextButton", {
+            Name = "Swatch_" .. index,
+            AutoButtonColor = false,
+            BackgroundColor3 = color,
+            BorderSizePixel = 0,
+            Text = "",
+            LayoutOrder = index,
+        }, palette)
+        corner(colorButton, 7)
+        stroke(colorButton, THEME.White, 0.72, 1)
+        colorButton.Activated:Connect(function() choose(color) end)
+    end
+    local function togglePalette()
+        opened = not opened
+        local rows = math.ceil(#presets / 5)
+        local height = opened and (rows * 34 + 18) or 0
+        self.Window:_tween(palette, TWEEN_MEDIUM, { Size = UDim2.new(1, 0, 0, height) })
+    end
+    swatch.Activated:Connect(togglePalette)
+    return { SetValue = choose, GetValue = function() return selectedColor end, Instance = swatch }
+end
+
+function TabMethods:CreateSection(options)
+    options = type(options) == "table" and options or { Name = tostring(options or "Section") }
+    local section = create("Frame", {
+        Name = "Section_" .. tostring(options.Name or "Section"),
+        BackgroundTransparency = 1,
+        Size = UDim2.new(1, 0, 0, 32),
+        LayoutOrder = self:_nextOrder(),
+    }, self.Scroll)
+    local title = label(section, tostring(options.Name or "Section"), 12, THEME.SecondaryText, Enum.Font.GothamSemibold, 17)
+    title.Position = UDim2.fromOffset(1, 0)
+    if options.TextXAlignment then
+        title.TextXAlignment = resolveTextAlignment(options.TextXAlignment)
+    end
+    local line = create("Frame", {
+        BackgroundColor3 = THEME.Border,
+        BackgroundTransparency = 0.25,
+        BorderSizePixel = 0,
+        Position = UDim2.new(0, 0, 1, -5),
+        Size = UDim2.new(1, 0, 0, 1),
+    }, section)
+    return section
+end
+
+function TabMethods:CreateParagraph(options)
+    options = options or {}
+    local card = self:_makeCard(options.Title or options.Name or "Paragraph", nil)
+    local body = create("TextLabel", {
+        Name = "ParagraphText",
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        Size = UDim2.new(1, 0, 0, 0),
+        AutomaticSize = Enum.AutomaticSize.Y,
+        Font = Enum.Font.Gotham,
+        Text = options.Content or options.Text or "A short description can go here.",
+        TextColor3 = THEME.SecondaryText,
+        TextSize = 11,
+        TextWrapped = true,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        TextYAlignment = Enum.TextYAlignment.Top,
+        LayoutOrder = 3,
+    }, card)
+    return { SetText = function(value) body.Text = tostring(value) end, Instance = card }
+end
+
+function TabMethods:CreateLabel(options)
+    options = type(options) == "table" and options or { Text = tostring(options or "Label") }
+    local card = self:_makeCard("", nil, false)
+    local text = label(card, options.Text or options.Name or "Label", options.TextSize or 11,
+        options.Color or THEME.SecondaryText, Enum.Font.Gotham, 22)
+    text.LayoutOrder = 1
+    return { SetText = function(value) text.Text = tostring(value) end, Instance = text }
+end
+
+function TabMethods:CreateDivider()
+    local divider = create("Frame", {
+        Name = "Divider",
+        BackgroundColor3 = THEME.Border,
+        BackgroundTransparency = 0.28,
+        BorderSizePixel = 0,
+        Size = UDim2.new(1, 0, 0, 1),
+        LayoutOrder = self:_nextOrder(),
+    }, self.Scroll)
+    return divider
+end
+
+function TabMethods:CreateSearchBar(options)
+    options = options or {}
+    local card = self:_makeCard(options.Name or "Search", options.Description, false)
+    local control = makeControl(card, 36)
+    local box = create("TextBox", {
+        Name = "SearchInput",
+        BackgroundColor3 = THEME.Component,
+        BorderSizePixel = 0,
+        ClearTextOnFocus = false,
+        Size = UDim2.new(1, 0, 1, 0),
+        Font = Enum.Font.Gotham,
+        PlaceholderText = options.Placeholder or "⌕   Search components...",
+        PlaceholderColor3 = THEME.MutedText,
+        Text = "",
+        TextColor3 = THEME.Text,
+        TextSize = 11,
+        TextXAlignment = Enum.TextXAlignment.Left,
+    }, control)
+    corner(box, 9)
+    stroke(box, THEME.Border, 0.38, 1)
+    padding(box, 11, 10, 0, 0)
+    self.Window:_connect(box:GetPropertyChangedSignal("Text"), function()
+        local query = string.lower(box.Text)
+        for _, component in ipairs(self._searchables) do
+            local searchName = component:GetAttribute("SearchName") or ""
+            component.Visible = query == "" or string.find(searchName, query, 1, true) ~= nil
+        end
+        self.Window:_safeCallback(options.Callback, box.Text)
+    end)
+    return { SetValue = function(value) box.Text = tostring(value) end, Instance = box }
+end
+
+function TabMethods:CreateProgressBar(options)
+    options = options or {}
+    local progress = clamp(tonumber(options.Default) or 0, 0, 100)
+    local card = self:_makeCard(options.Name or "Progress Bar", options.Description)
+    local control = makeControl(card, 25)
+    local valueLabel = label(control, tostring(math.floor(progress + 0.5)) .. "%", 10, THEME.SecondaryText,
+        Enum.Font.GothamMedium, 14)
+    valueLabel.Size = UDim2.new(1, 0, 0, 14)
+    valueLabel.TextXAlignment = Enum.TextXAlignment.Right
+    local track = create("Frame", {
+        Name = "Track",
+        BackgroundColor3 = THEME.Component,
+        BorderSizePixel = 0,
+        Position = UDim2.fromOffset(0, 19),
+        Size = UDim2.new(1, 0, 0, 6),
+    }, control)
+    corner(track, 10)
+    local fill = create("Frame", {
+        Name = "Fill",
+        BackgroundColor3 = THEME.SecondaryText,
+        BorderSizePixel = 0,
+        Size = UDim2.new(progress / 100, 0, 1, 0),
+    }, track)
+    corner(fill, 10)
+    local function setProgress(value)
+        progress = clamp(tonumber(value) or 0, 0, 100)
+        valueLabel.Text = tostring(math.floor(progress + 0.5)) .. "%"
+        self.Window:_tween(fill, TWEEN_MEDIUM, { Size = UDim2.new(progress / 100, 0, 1, 0) })
+        self.Window:_safeCallback(options.Callback, progress)
+    end
+    return { SetProgress = setProgress, SetValue = setProgress, GetValue = function() return progress end, Instance = track }
+end
+
+function TabMethods:CreateIconButton(options)
+    options = options or {}
+    local card = self:_makeCard(options.Name or "Icon Button", options.Description)
+    local control = makeControl(card, 36)
+    local button = buttonBase(control, options.Icon or "＋", UDim2.fromOffset(38, 34), THEME.Component)
+    button.TextSize = 16
+    button.Activated:Connect(function()
+        self.Window:_safeCallback(options.Callback)
+        self.Window:_tween(button, TWEEN_FAST, { BackgroundColor3 = THEME.Hover })
+        task.delay(0.15, function()
+            if button.Parent then self.Window:_tween(button, TWEEN_FAST, { BackgroundColor3 = THEME.Component }) end
+        end)
+    end)
+    return button
+end
+
+function TabMethods:CreateNotification(options)
+    return self.Window:CreateNotification(options)
+end
+
+function WindowMethods:CreateNotification(options)
+    options = type(options) == "table" and options or { Title = "Notification", Content = tostring(options or "") }
+    if self._destroyed then return nil end
+    local toast = create("Frame", {
+        Name = "Notification",
+        BackgroundColor3 = THEME.Surface,
+        BorderSizePixel = 0,
+        Size = UDim2.new(1, 0, 0, 0),
+        AutomaticSize = Enum.AutomaticSize.Y,
+        ClipsDescendants = true,
+        ZIndex = 101,
+    }, self.ToastHolder)
+    corner(toast, 11)
+    stroke(toast, THEME.Border, 0.18, 1)
+    padding(toast, 12, 12, 10, 10)
+    create("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 4) }, toast)
+    local title = label(toast, options.Title or "Notification", 12, THEME.Text, Enum.Font.GothamSemibold, 18)
+    title.ZIndex = 102
+    title.LayoutOrder = 1
+    local content = create("TextLabel", {
+        Name = "Content",
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        Size = UDim2.new(1, 0, 0, 0),
+        AutomaticSize = Enum.AutomaticSize.Y,
+        Font = Enum.Font.Gotham,
+        Text = options.Content or options.Description or "",
+        TextColor3 = THEME.SecondaryText,
+        TextSize = 10,
+        TextWrapped = true,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        TextYAlignment = Enum.TextYAlignment.Top,
+        ZIndex = 102,
+        LayoutOrder = 2,
+    }, toast)
+    toast.BackgroundTransparency = 1
+    toast.Position = UDim2.new(0, 24, 0, 0)
+    self:_tween(toast, TWEEN_MEDIUM, { BackgroundTransparency = 0, Position = UDim2.new(0, 0, 0, 0) })
+    local duration = tonumber(options.Duration) or 3.5
+    task.delay(math.max(0.5, duration), function()
+        if not self._destroyed and toast.Parent then
+            local tween = self:_tween(toast, TWEEN_MEDIUM, {
+                BackgroundTransparency = 1,
+                Position = UDim2.new(0, 20, 0, 0),
+            })
+            if tween then
+                tween.Completed:Connect(function()
+                    if toast.Parent then toast:Destroy() end
+                end)
+            end
+        end
+    end)
+    return toast
+end
+
+--[[
+    Fluent API compatibility layer
+    Usage:
+        local Window = Library:CreateWindow({...})
+        local Tab = Window:Tab({ Title = "Main", Icon = "home" })
+        local Section = Tab:Section({ Title = "Features" })
+        Section:Toggle({ Title = "Enabled", Value = false, Callback = function(value) end })
+
+    The fluent API is an alias layer over the same native Roblox UI components.
+]]
+
+local function normalizeComponentOptions(options)
+    local normalized = type(options) == "table" and table.clone(options) or {}
+    if normalized.Name == nil then normalized.Name = normalized.Title end
+    if normalized.Default == nil and normalized.Value ~= nil then normalized.Default = normalized.Value end
+    if normalized.Default == nil and normalized.CurrentValue ~= nil then
+        normalized.Default = normalized.CurrentValue
+    end
+    if normalized.Description == nil then normalized.Description = normalized.Desc end
+    if normalized.Text == nil and normalized.ButtonText ~= nil then normalized.Text = normalized.ButtonText end
+    return normalized
+end
+
+function WindowMethods:Tab(options)
+    options = type(options) == "table" and table.clone(options) or {}
+    if options.Name == nil then options.Name = options.Title end
+    if options.Description == nil then options.Description = options.Desc end
+    return self:CreateTab(options)
+end
+
+
+function TabMethods:Section(options)
+    options = type(options) == "table" and table.clone(options) or { Title = tostring(options or "Section") }
+    local sectionName = tostring(options.Title or options.Name or "Section")
+
+    local frame = create("Frame", {
+        Name = "SectionGroup_" .. sectionName,
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        Size = UDim2.new(1, 0, 0, 0),
+        AutomaticSize = Enum.AutomaticSize.Y,
+        LayoutOrder = self:_nextOrder(),
+    }, self.Scroll)
+    create("UIListLayout", {
+        SortOrder = Enum.SortOrder.LayoutOrder,
+        Padding = UDim.new(0, 8),
+    }, frame)
+
+    local heading = create("Frame", {
+        Name = "Heading",
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        Size = UDim2.new(1, 0, 0, 23),
+        LayoutOrder = 1,
+    }, frame)
+    local headingLabel = label(heading, sectionName, 11, THEME.SecondaryText, Enum.Font.GothamSemibold, 18)
+    headingLabel.Position = UDim2.fromOffset(1, 0)
+    headingLabel.TextXAlignment = resolveTextAlignment(options.TextXAlignment)
+    local rule = create("Frame", {
+        Name = "Rule",
+        BackgroundColor3 = THEME.Border,
+        BackgroundTransparency = 0.22,
+        BorderSizePixel = 0,
+        Position = UDim2.new(0, 0, 1, -1),
+        Size = UDim2.new(1, 0, 0, 1),
+    }, heading)
+
+    local content = create("Frame", {
+        Name = "SectionContent",
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        Size = UDim2.new(1, 0, 0, 0),
+        AutomaticSize = Enum.AutomaticSize.Y,
+        LayoutOrder = 2,
+    }, frame)
+    create("UIListLayout", {
+        SortOrder = Enum.SortOrder.LayoutOrder,
+        Padding = UDim.new(0, 9),
+    }, content)
+
+    local context = setmetatable({
+        Window = self.Window,
+        Scroll = content,
+        _searchables = self._searchables,
+        _layoutCounter = 0,
+    }, TabMethods)
+
+    return setmetatable({
+        Tab = self,
+        Context = context,
+        Window = self.Window,
+        Name = sectionName,
+        Frame = frame,
+    }, SectionMethods)
+end
+
+function SectionMethods:Button(options)
+    return self.Context:CreateButton(normalizeComponentOptions(options))
+end
+
+function SectionMethods:Toggle(options)
+    return self.Context:CreateToggle(normalizeComponentOptions(options))
+end
+
+function SectionMethods:Slider(options)
+    return self.Context:CreateSlider(normalizeComponentOptions(options))
+end
+
+function SectionMethods:Dropdown(options)
+    return self.Context:CreateDropdown(normalizeComponentOptions(options))
+end
+
+function SectionMethods:MultiDropdown(options)
+    return self.Context:CreateMultiDropdown(normalizeComponentOptions(options))
+end
+
+function SectionMethods:MultiSelect(options)
+    return self:MultiDropdown(options)
+end
+
+function SectionMethods:Textbox(options)
+    return self.Context:CreateTextbox(normalizeComponentOptions(options))
+end
+
+function SectionMethods:Input(options)
+    return self:Textbox(options)
+end
+
+function SectionMethods:TextBox(options)
+    return self:Textbox(options)
+end
+
+function SectionMethods:Keybind(options)
+    return self.Context:CreateKeybind(normalizeComponentOptions(options))
+end
+
+function SectionMethods:ColorPicker(options)
+    return self.Context:CreateColorPicker(normalizeComponentOptions(options))
+end
+
+function SectionMethods:Colorpicker(options)
+    return self:ColorPicker(options)
+end
+
+function SectionMethods:MultiSelectDropdown(options)
+    return self:MultiDropdown(options)
+end
+
+function SectionMethods:Paragraph(options)
+    return self.Context:CreateParagraph(normalizeComponentOptions(options))
+end
+
+function SectionMethods:Label(options)
+    return self.Context:CreateLabel(normalizeComponentOptions(options))
+end
+
+function SectionMethods:Divider()
+    return self.Context:CreateDivider()
+end
+
+function SectionMethods:SearchBar(options)
+    return self.Context:CreateSearchBar(normalizeComponentOptions(options))
+end
+
+function SectionMethods:ProgressBar(options)
+    return self.Context:CreateProgressBar(normalizeComponentOptions(options))
+end
+
+function SectionMethods:IconButton(options)
+    return self.Context:CreateIconButton(normalizeComponentOptions(options))
+end
+
+function SectionMethods:Notification(options)
+    return self.Window:CreateNotification(options)
+end
+
+function WindowMethods:Notify(options)
+    return self:CreateNotification(options)
+end
+
+function WindowMethods:Close()
+    if self._destroyed then return end
+    local shrink = self:_tween(self.UIScale, TWEEN_FAST, { Scale = self.UIScale.Scale * 0.96 })
+    self:_tween(self.Frame, TWEEN_FAST, { BackgroundTransparency = 1 })
+    if shrink then
+        shrink.Completed:Connect(function()
+            self:Destroy()
+        end)
+    else
+        self:Destroy()
+    end
+end
+
+function WindowMethods:Destroy()
+    if self._destroyed then return end
+    self._destroyed = true
+    for _, tween in ipairs(self._tweens) do
+        pcall(function() tween:Cancel() end)
+    end
+    for _, connection in ipairs(self._connections) do
+        pcall(function() connection:Disconnect() end)
+    end
+    table.clear(self._tweens)
+    table.clear(self._connections)
+    if self.Gui then
+        self.Gui:Destroy()
+    end
+end
+
+function Library:CreateWindow(config)
+    config = config or {}
+    local window = setmetatable({
+        Config = config,
+        Folder = config.Folder,
+        ThemeName = config.Theme or "Dark",
+        Responsive = config.Responsive ~= false,
+        Tabs = {},
+        _connections = {},
+        _tweens = {},
+        _destroyed = false,
+        _minimized = false,
+        _userMoved = false,
+    }, WindowMethods)
+
+    window:_buildWindow()
+    window:_refreshLayout(true)
+
+    window:_connect(window.Root:GetPropertyChangedSignal("AbsoluteSize"), function()
+        window:_refreshLayout(false)
+    end)
+
+    local function bindCamera(camera)
+        if camera then
+            window:_connect(camera:GetPropertyChangedSignal("ViewportSize"), function()
+                window:_refreshLayout(false)
+            end)
+        end
+    end
+    bindCamera(Workspace.CurrentCamera)
+    window:_connect(Workspace:GetPropertyChangedSignal("CurrentCamera"), function()
+        bindCamera(Workspace.CurrentCamera)
+        window:_refreshLayout(false)
+    end)
+
+    window.UIScale.Scale = 0.96
+    window:_tween(window.UIScale, TWEEN_SLOW, { Scale = window._targetScale or 1 })
+    return window
+end
+
+function Library:CreateShowcase(config)
+    config = config or {}
+    local merged = table.clone(config)
+    merged.Title = merged.Title or "NOVA UI"
+    merged.Subtitle = merged.Subtitle or "Premium Interface Framework"
+    local window = self:CreateWindow(merged)
+    local tab = window:CreateTab({
+        Name = "Showcase",
+        Icon = "◈",
+        Description = "A visual preview of the library's core components.",
+    })
+
+    tab:CreateSection({ Name = "GETTING STARTED" })
+    tab:CreateParagraph({
+        Title = "A quieter kind of control",
+        Content = "A minimal, monochromatic component system built with native Roblox UI. Resize your game window or rotate your device to see the responsive layout adapt automatically.",
+    })
+    tab:CreateSearchBar({ Name = "Search components", Placeholder = "⌕   Search this page..." })
+
+    tab:CreateSection({ Name = "INTERACTIVE COMPONENTS" })
+    tab:CreateButton({
+        Name = "Button",
+        Description = "A clean action button with subtle hover and press feedback.",
+        Text = "Run demonstration",
+        Callback = function() window:CreateNotification({ Title = "Button pressed", Content = "The button interaction is working." }) end,
+    })
+    tab:CreateToggle({
+        Name = "Toggle",
+        Description = "A compact switch with a smooth knob transition.",
+        Default = true,
+        Callback = function(value) print("Toggle:", value) end,
+    })
+    tab:CreateSlider({
+        Name = "Slider",
+        Description = "Drag or touch the track to change the value.",
+        Min = 0,
+        Max = 100,
+        Default = 42,
+        Callback = function(value) print("Slider:", value) end,
+    })
+    tab:CreateDropdown({
+        Name = "Dropdown",
+        Description = "A compact expandable list.",
+        Options = { "Minimal", "Balanced", "Comfortable", "Compact" },
+        Default = "Balanced",
+        Callback = function(value) print("Dropdown:", value) end,
+    })
+    tab:CreateMultiDropdown({
+        Name = "Multi-select Dropdown",
+        Description = "Select more than one option from the list.",
+        Options = { "Animations", "Notifications", "Sounds", "Transitions" },
+        Default = { "Animations", "Transitions" },
+        Callback = function(values) print("Multi-select:", table.concat(values, ", ")) end,
+    })
+    tab:CreateTextbox({
+        Name = "Textbox",
+        Description = "A simple text input with a soft inset surface.",
+        Placeholder = "Enter a value...",
+        Callback = function(value) print("Textbox:", value) end,
+    })
+    tab:CreateKeybind({
+        Name = "Keybind",
+        Description = "Press the field, then press any keyboard key.",
+        Default = Enum.KeyCode.RightShift,
+        OnTriggered = function(key) print("Keybind triggered:", key.Name) end,
+    })
+    tab:CreateColorPicker({
+        Name = "Color Picker",
+        Description = "A small neutral preset palette.",
+        Default = Color3.fromRGB(185, 185, 195),
+        Callback = function(color) print("Color:", color) end,
+    })
+
+    tab:CreateSection({ Name = "LAYOUT & INFORMATION" })
+    tab:CreateParagraph({
+        Title = "Paragraph",
+        Content = "Use paragraphs for longer explanations, notes, or instructions. Text wraps naturally and grows vertically to avoid clipping on narrow screens.",
+    })
+    tab:CreateLabel({ Text = "Label  ·  Small supporting information" })
+    tab:CreateDivider()
+    tab:CreateProgressBar({ Name = "Progress Bar", Description = "A lightweight visual progress indicator.", Default = 68 })
+    tab:CreateButton({
+        Name = "Notification",
+        Description = "A toast message that enters and exits with a short animation.",
+        Text = "Show notification preview",
+        Callback = function()
+            window:CreateNotification({ Title = "Notification preview", Content = "This is how a library notification appears." })
+        end,
+    })
+    tab:CreateIconButton({ Name = "Icon Button", Description = "A compact icon-only action.", Icon = "＋", Callback = function()
+        window:CreateNotification({ Title = "Quick action", Content = "Icon button interaction received." })
+    end })
+
+    window:CreateNotification({
+        Title = "Welcome",
+        Content = "The component showcase is ready. Try resizing the window or switching orientation.",
+        Duration = 4,
+    })
+    return window
+end
+
+function Library:GetVersion()
+    return self.Version
+end
+
+return Library
