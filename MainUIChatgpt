@@ -1,5 +1,5 @@
 --[[
-    NOVA UI Library v2.0
+    NOVA UI Library v2.1
     Black / Cyan theme, runtime accent customization, responsive panels,
     searchable + dynamic dropdowns, notifications, advanced color picker,
     RGB/HEX/opacity, sliders, binds, and additional UI elements.
@@ -21,19 +21,19 @@ local UserInputService = game:GetService("UserInputService")
 local Library = {
     flags = {},
     windows = {},
-    Version = "2.0.0",
+    Version = "2.1.0",
 }
 
 -- The base interface stays black. Only Accent is user-customizable.
 local Theme = {
-    Background = Color3.fromRGB(4, 5, 7),
-    Header = Color3.fromRGB(7, 9, 12),
-    Panel = Color3.fromRGB(9, 11, 14),
-    Panel2 = Color3.fromRGB(12, 15, 19),
-    Element = Color3.fromRGB(15, 18, 23),
-    ElementHover = Color3.fromRGB(22, 27, 34),
-    Stroke = Color3.fromRGB(43, 51, 61),
-    StrokeSoft = Color3.fromRGB(29, 36, 45),
+    Background = Color3.fromRGB(4, 4, 4),
+    Header = Color3.fromRGB(7, 7, 7),
+    Panel = Color3.fromRGB(9, 9, 9),
+    Panel2 = Color3.fromRGB(12, 12, 12),
+    Element = Color3.fromRGB(16, 16, 16),
+    ElementHover = Color3.fromRGB(23, 23, 23),
+    Stroke = Color3.fromRGB(47, 47, 47),
+    StrokeSoft = Color3.fromRGB(31, 31, 31),
     Text = Color3.fromRGB(241, 246, 250),
     Muted = Color3.fromRGB(137, 151, 166),
     Accent = Color3.fromRGB(54, 202, 244),
@@ -164,12 +164,22 @@ local function getFlag(options)
     return tostring(flag)
 end
 
+local function fireCallback(callback, ...)
+    if type(callback) ~= "function" then return end
+    local ok, err = pcall(callback, ...)
+    if not ok then
+        warn("[NOVA UI] Callback error: " .. tostring(err))
+    end
+end
+
 local function parseKey(value)
     if typeof(value) == "EnumItem" then return value end
     if type(value) == "string" then
         local clean = value:gsub("Enum%.KeyCode%.", "")
         local ok, key = pcall(function() return Enum.KeyCode[clean] end)
         if ok and key then return key end
+        local inputOk, inputType = pcall(function() return Enum.UserInputType[clean] end)
+        if inputOk and inputType then return inputType end
     end
     return Enum.KeyCode.Unknown
 end
@@ -194,8 +204,8 @@ local function colorFromHex(text)
     )
 end
 
-local function registerThemeUpdater(callback)
-    table.insert(ThemeUpdaters, callback)
+local function registerThemeUpdater(callback, owner)
+    table.insert(ThemeUpdaters, {Callback = callback, Owner = owner})
 end
 
 local function updateThemeObjects()
@@ -210,8 +220,13 @@ local function updateThemeObjects()
             table.remove(ThemedObjects, index)
         end
     end
-    for _, callback in ipairs(ThemeUpdaters) do
-        pcall(callback)
+    for index = #ThemeUpdaters, 1, -1 do
+        local item = ThemeUpdaters[index]
+        if item.Owner and not item.Owner.Parent then
+            table.remove(ThemeUpdaters, index)
+        else
+            pcall(item.Callback)
+        end
     end
 end
 
@@ -305,7 +320,7 @@ function Library:Notify(title, message, duration, kind)
         Parent = holder,
     })
     corner(card, 9)
-    outline(card, Theme.Stroke, 0, 1)
+    themeProperty(outline(card, Theme.Stroke, 0, 1), "Color", "Stroke")
     local side = create("Frame", {
         BackgroundColor3 = accent,
         BorderSizePixel = 0,
@@ -344,6 +359,7 @@ function Library:Notify(title, message, duration, kind)
 end
 
 Library.Notification = Library.Notify
+Library.Toast = Library.Notify
 
 function Library:CreateWindow(title)
     local player = Players.LocalPlayer
@@ -366,7 +382,7 @@ function Library:CreateWindow(title)
         BackgroundColor3 = Theme.Background,
         BorderSizePixel = 0,
         Position = UDim2.new(0.035, 0, 0.12, 0),
-        Size = UDim2.fromOffset(300, 430),
+        Size = UDim2.fromOffset(300, 388),
         ClipsDescendants = false,
         Parent = screenGui,
     })
@@ -426,7 +442,7 @@ function Library:CreateWindow(title)
         ScrollBarImageColor3 = Theme.Accent,
         ScrollBarImageTransparency = 0.12,
         ScrollBarThickness = 3,
-        Size = UDim2.new(1, 0, 0, 382),
+        Size = UDim2.new(1, 0, 0, 344),
         Parent = root,
     })
     themeProperty(body, "ScrollBarImageColor3", "Accent")
@@ -469,8 +485,9 @@ function Library:CreateWindow(title)
         Sections = {},
         Collapsed = false,
         _connections = {},
-        _defaultBodyHeight = 382,
+        _defaultBodyHeight = 344,
         _width = 300,
+        _customSize = false,
     }
 
     local function applyViewport()
@@ -480,7 +497,14 @@ function Library:CreateWindow(title)
         local scale = math.min(viewport.X / 390, viewport.Y / 560, 1)
         uiScale.Scale = math.clamp(scale, 0.72, 1)
         local availableHeight = math.max(190, viewport.Y - 135)
-        local bodyHeight = math.clamp(availableHeight, 210, window._defaultBodyHeight)
+        local bodyHeight
+        if window._customSize and window._bodyHeight then
+            bodyHeight = math.clamp(window._bodyHeight, 190, availableHeight)
+        else
+            bodyHeight = math.clamp(availableHeight, 190, window._defaultBodyHeight)
+        end
+        local maxLogicalWidth = math.max(270, (viewport.X - 24) / uiScale.Scale)
+        window._width = math.clamp(window._width or 300, 270, math.min(440, maxLogicalWidth))
         if not window.Collapsed then
             body.Size = UDim2.new(1, 0, 0, bodyHeight)
             root.Size = UDim2.fromOffset(window._width, bodyHeight + 44)
@@ -533,10 +557,11 @@ function Library:CreateWindow(title)
         if resizing and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
             local delta = input.Position - resizeStart
             local camera = workspace.CurrentCamera
-            local maxWidth = camera and math.min(440, camera.ViewportSize.X - 25) or 440
-            local maxHeight = camera and math.min(680, camera.ViewportSize.Y - 70) or 680
+            local maxWidth = camera and math.max(270, math.min(440, (camera.ViewportSize.X - 24) / uiScale.Scale)) or 440
+            local maxHeight = camera and math.max(300, math.min(680, (camera.ViewportSize.Y - 70) / uiScale.Scale)) or 680
             local width = math.clamp(sizeStart.X.Offset + delta.X / uiScale.Scale, 270, maxWidth)
             local height = math.clamp(sizeStart.Y.Offset + delta.Y / uiScale.Scale, 300, maxHeight)
+            window._customSize = true
             window._width = width
             root.Size = UDim2.fromOffset(width, height)
             body.Size = UDim2.new(1, 0, 1, -44)
@@ -563,7 +588,8 @@ function Library:CreateWindow(title)
 
     function window:SetSize(width, height)
         width = math.clamp(tonumber(width) or 300, 270, 440)
-        height = math.clamp(tonumber(height) or 430, 300, 680)
+        height = math.clamp(tonumber(height) or 388, 300, 680)
+        self._customSize = true
         self._width = width
         root.Size = UDim2.fromOffset(width, height)
         body.Size = UDim2.new(1, 0, 1, -44)
@@ -662,7 +688,7 @@ function Library:CreateWindow(title)
 
         registerThemeUpdater(function()
             if sectionFrame.Parent then section:_refresh() end
-        end)
+        end, sectionFrame)
         contentLayout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
             section:_refresh()
         end)
@@ -797,11 +823,11 @@ function Library:CreateWindow(title)
                 location[flag] = value == true
                 tween(switch, {BackgroundColor3 = location[flag] and Theme.Accent or Theme.Element}, 0.14)
                 tween(knob, {Position = location[flag] and UDim2.new(1, -18, 0, 2) or UDim2.fromOffset(2, 2)}, 0.14)
-                if notify and callback then callback(location[flag]) end
+                if notify then fireCallback(callback, location[flag]) end
             end
             registerThemeUpdater(function()
                 if switch.Parent then switch.BackgroundColor3 = location[flag] and Theme.Accent or Theme.Element end
-            end)
+            end, switch)
             hitbox.Activated:Connect(function() update(not location[flag], true) end)
             label.InputBegan:Connect(function(input)
                 if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
@@ -887,7 +913,7 @@ function Library:CreateWindow(title)
                 valueBox.Text = formatNumber(value)
                 tween(fill, {Size = UDim2.new(percent, 0, 1, 0)}, 0.07)
                 tween(knob, {Position = UDim2.new(percent, 0, 0.5, 0)}, 0.07)
-                if notify and callback then callback(value) end
+                if notify then fireCallback(callback, value) end
             end
             local function updateFromInput(input)
                 local percent = math.clamp((input.Position.X - track.AbsolutePosition.X) / math.max(track.AbsoluteSize.X, 1), 0, 1)
@@ -962,7 +988,7 @@ function Library:CreateWindow(title)
                     value = tostring(value)
                 end
                 location[flag] = value
-                if callback then callback(value) end
+                fireCallback(callback, value)
             end)
             return {
                 Set = function(_, value)
@@ -1094,10 +1120,10 @@ function Library:CreateWindow(title)
                     local found = table.find(selected, choice)
                     if found then table.remove(selected, found) else table.insert(selected, choice) end
                     location[flag] = selected
-                    if callback then callback(cloneArray(selected)) end
+                    fireCallback(callback, cloneArray(selected))
                 else
                     location[flag] = choice
-                    if callback then callback(choice) end
+                    fireCallback(callback, choice)
                     opened = false
                     searchBox.Visible = false
                     optionsFrame.Visible = false
@@ -1142,7 +1168,7 @@ function Library:CreateWindow(title)
             selectedButton.Activated:Connect(function() setOpen(not opened) end)
             registerThemeUpdater(function()
                 if row.Parent then refreshOptions(); selectedButton.BackgroundColor3 = Theme.Element end
-            end)
+            end, row)
             searchBox:GetPropertyChangedSignal("Text"):Connect(refreshOptions)
             buildOptions()
             updateCaption()
@@ -1256,7 +1282,7 @@ function Library:CreateWindow(title)
                 local key = location[flag]
                 local matched = (typeof(key) == "EnumItem" and key.EnumType == Enum.KeyCode and input.KeyCode == key)
                     or (typeof(key) == "EnumItem" and key.EnumType == Enum.UserInputType and input.UserInputType == key)
-                if key ~= Enum.KeyCode.Unknown and matched and callback then callback() end
+                if key ~= Enum.KeyCode.Unknown and matched then fireCallback(callback) end
             end)
             table.insert(window._connections, connection)
 
@@ -1282,6 +1308,7 @@ function Library:CreateWindow(title)
                 initial = initial.Colour or initial.Color
             end
             if typeof(initial) ~= "Color3" then initial = Theme.Accent end
+            if opacity > 1 then opacity = opacity / 100 end
             opacity = math.clamp(opacity, 0, 1)
             location[flag] = {Colour = initial, Opacity = opacity}
 
@@ -1289,11 +1316,19 @@ function Library:CreateWindow(title)
             local label = makeLabel(row, text, 12, Theme.Text)
             label.Position = UDim2.fromOffset(8, 0)
             label.Size = UDim2.new(1, -90, 0, 40)
-            local preview = makeButton(row, "", UDim2.fromOffset(64, 27))
-            preview.Position = UDim2.new(1, -73, 0, 7)
-            preview.BackgroundColor3 = initial
-            preview.BackgroundTransparency = 1 - opacity
-            preview.Text = ""
+            -- This is deliberately not created with makeButton(): makeButton's hover
+            -- behavior changes its background and would overwrite the selected color.
+            local preview = create("TextButton", {
+                AutoButtonColor = false,
+                BackgroundColor3 = initial,
+                BackgroundTransparency = 1 - opacity,
+                BorderSizePixel = 0,
+                Position = UDim2.new(1, -73, 0, 7),
+                Size = UDim2.fromOffset(64, 27),
+                Text = "",
+                Parent = row,
+            })
+            corner(preview, 6)
             themeProperty(outline(preview, Theme.Stroke, 0, 1), "Color", "Stroke")
 
             local editor = create("Frame", {
@@ -1327,17 +1362,17 @@ function Library:CreateWindow(title)
                 return box
             end
 
-            local hexBox = makeInput("HEX", UDim2.fromOffset(6, 7), UDim2.fromOffset(66, 23), hexFromColor(initial))
-            local redBox = makeInput("R", UDim2.fromOffset(77, 7), UDim2.fromOffset(35, 23), math.floor(initial.R * 255 + 0.5))
-            local greenBox = makeInput("G", UDim2.fromOffset(117, 7), UDim2.fromOffset(35, 23), math.floor(initial.G * 255 + 0.5))
-            local blueBox = makeInput("B", UDim2.fromOffset(157, 7), UDim2.fromOffset(35, 23), math.floor(initial.B * 255 + 0.5))
-            local opacityBox = makeInput("100%", UDim2.new(1, -75, 0, 7), UDim2.fromOffset(68, 23), math.floor(opacity * 100 + 0.5) .. "%")
+            local hexBox = makeInput("HEX", UDim2.fromOffset(6, 7), UDim2.fromOffset(56, 23), hexFromColor(initial))
+            local redBox = makeInput("R", UDim2.fromOffset(67, 7), UDim2.fromOffset(33, 23), math.floor(initial.R * 255 + 0.5))
+            local greenBox = makeInput("G", UDim2.fromOffset(105, 7), UDim2.fromOffset(33, 23), math.floor(initial.G * 255 + 0.5))
+            local blueBox = makeInput("B", UDim2.fromOffset(143, 7), UDim2.fromOffset(33, 23), math.floor(initial.B * 255 + 0.5))
+            local opacityBox = makeInput("100%", UDim2.new(1, -62, 0, 7), UDim2.fromOffset(55, 23), math.floor(opacity * 100 + 0.5) .. "%")
 
             local palette = {
-                Color3.fromRGB(54, 202, 244), Color3.fromRGB(69, 139, 255),
-                Color3.fromRGB(163, 112, 255), Color3.fromRGB(239, 83, 91),
-                Color3.fromRGB(77, 207, 143), Color3.fromRGB(255, 157, 72),
-                Color3.fromRGB(244, 105, 174), Color3.fromRGB(235, 240, 246),
+                Color3.fromRGB(54, 202, 244), Color3.fromRGB(34, 165, 220),
+                Color3.fromRGB(69, 139, 255), Color3.fromRGB(163, 112, 255),
+                Color3.fromRGB(77, 207, 143), Color3.fromRGB(239, 190, 78),
+                Color3.fromRGB(239, 83, 91), Color3.fromRGB(235, 240, 246),
             }
             local function updateBoxes(color)
                 hexBox.Text = hexFromColor(color)
@@ -1351,14 +1386,14 @@ function Library:CreateWindow(title)
                 preview.BackgroundColor3 = color
                 preview.BackgroundTransparency = 1 - location[flag].Opacity
                 updateBoxes(color)
-                if notify and callback then callback(color) end
+                if notify then fireCallback(callback, color, location[flag].Opacity) end
             end
             local function setOpacity(value, notify)
                 value = math.clamp(tonumber(value) or 1, 0, 1)
                 location[flag].Opacity = value
                 preview.BackgroundTransparency = 1 - value
                 opacityBox.Text = tostring(math.floor(value * 100 + 0.5)) .. "%"
-                if notify and callback then callback(location[flag].Colour) end
+                if notify then fireCallback(callback, location[flag].Colour, location[flag].Opacity) end
             end
             local function commitRGB()
                 local r = math.clamp(tonumber(redBox.Text) or 0, 0, 255)
@@ -1406,7 +1441,15 @@ function Library:CreateWindow(title)
                 self:_refresh()
             end)
             return {
-                Set = function(_, color) setColor(color, false) end,
+                Set = function(_, value)
+                    if typeof(value) == "Color3" then
+                        setColor(value, false)
+                    elseif type(value) == "table" then
+                        local color = value.Colour or value.Color
+                        if typeof(color) == "Color3" then setColor(color, false) end
+                        if value.Opacity ~= nil then setOpacity(value.Opacity, false) end
+                    end
+                end,
                 SetOpacity = function(_, value) setOpacity(value, false) end,
                 Get = function() return location[flag].Colour end,
                 GetData = function() return {Colour = location[flag].Colour, Opacity = location[flag].Opacity} end,
@@ -1432,7 +1475,8 @@ function Library:CreateWindow(title)
         end
     end
 
-    closeButton.Activated:Connect(function() window:Destroy() end)
+    -- Close hides rather than destroys; use window:SetVisible(true) to reopen it.
+    closeButton.Activated:Connect(function() window:SetVisible(false) end)
     collapseButton.Activated:Connect(function()
         window.Collapsed = not window.Collapsed
         if window.Collapsed then
@@ -1443,7 +1487,7 @@ function Library:CreateWindow(title)
         else
             body.Visible = true
             resizeGrip.Visible = true
-            local bodyHeight = window._bodyHeight or 382
+            local bodyHeight = window._bodyHeight or 344
             tween(root, {Size = UDim2.fromOffset(window._width, bodyHeight + 44)}, 0.16)
             collapseButton.Text = "−"
         end
