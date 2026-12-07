@@ -1,0 +1,1150 @@
+--!strict
+--[[
+    ================================================================
+    MainUI — Library-Style Roblox UI (v1.0)  |  WindUI-like API
+    ================================================================
+    GitHub single-file drop-in. Load with:
+        local MainUI = loadstring(game:HttpGet("URL/main.lua"))()
+
+    API:
+        MainUI:CreateWindow({ Title, Author, Size, SideBarWidth, ToggleKey })
+
+    Window methods:
+        :Tab({ Title, Icon })
+        :Open(), :Close(), :Toggle(), :Destroy()
+        :SelectTab(tab)
+
+    Tab methods:
+        :Section({ Title })
+
+    Section methods:
+        :Toggle({ Title, Value, Callback })
+        :Button({ Title, Callback })
+        :Slider({ Title, Min, Max, Default, Callback })
+        :TextBox({ Title, Placeholder, Default, Callback })
+        :Dropdown({ Title, Options, Default, Callback })
+        :Label({ Title })
+        :Divider()
+    ================================================================
+]]
+
+-- ================================================================
+-- SERVICES
+-- ================================================================
+local Players          = game:GetService("Players")
+local UserInputService = game:GetService("UserInputService")
+local TweenService     = game:GetService("TweenService")
+local SoundService     = game:GetService("SoundService")
+
+local player    = Players.LocalPlayer
+local playerGui = player:WaitForChild("PlayerGui")
+
+-- ================================================================
+-- THEME
+-- ================================================================
+local Theme = {
+    BG            = Color3.fromRGB(15, 15, 18),
+    BGTop         = Color3.fromRGB(26, 26, 30),
+    TopBar        = Color3.fromRGB(20, 20, 26),
+    SideBar       = Color3.fromRGB(13, 13, 16),
+    Section       = Color3.fromRGB(22, 22, 28),
+    Control       = Color3.fromRGB(42, 42, 53),
+    ControlHover  = Color3.fromRGB(60, 60, 74),
+    Accent        = Color3.fromRGB(110, 120, 255),
+    Text          = Color3.fromRGB(232, 232, 236),
+    TextMuted     = Color3.fromRGB(150, 150, 160),
+    Stroke        = Color3.fromRGB(255, 255, 255),
+    StrokeAlpha   = 0.85,
+    TopBarH       = 40,
+    SideBarW      = 180,
+    CornerR       = 14,
+    SmallCornerR  = 8,
+    TweenFast     = 0.15,
+    TweenNormal   = 0.20,
+    TweenSlow     = 0.25,
+    SoundOpen     = "rbxassetid://12221967",
+    SoundClose    = "rbxassetid://12221967",
+    SoundClick    = "rbxassetid://12221967",
+}
+
+-- ================================================================
+-- HELPERS
+-- ================================================================
+local function tween(inst: Instance, dur: number, props: {[string]: any})
+    TweenService:Create(
+        inst,
+        TweenInfo.new(dur, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+        props
+    ):Play()
+end
+
+local function corner(parent: Instance, r: UDim?): UICorner
+    local c = Instance.new("UICorner")
+    c.CornerRadius = r or UDim.new(0, Theme.CornerR)
+    c.Parent = parent
+    return c
+end
+
+local function stroke(parent: Instance, thickness: number?, transparency: number?): UIStroke
+    local s = Instance.new("UIStroke")
+    s.Thickness = thickness or 1
+    s.Transparency = transparency or Theme.StrokeAlpha
+    s.Color = Theme.Stroke
+    s.Parent = parent
+    return s
+end
+
+local function gradient(parent: Instance, top: Color3, bottom: Color3, rotation: number?): UIGradient
+    local g = Instance.new("UIGradient")
+    g.Color = ColorSequence.new(top, bottom)
+    g.Rotation = rotation or 45
+    g.Parent = parent
+    return g
+end
+
+local function padding(parent: Instance, px: number): UIPadding
+    local p = Instance.new("UIPadding")
+    p.PaddingTop = UDim.new(0, px)
+    p.PaddingBottom = UDim.new(0, px)
+    p.PaddingLeft = UDim.new(0, px)
+    p.PaddingRight = UDim.new(0, px)
+    p.Parent = parent
+    return p
+end
+
+local function textConstraint(parent: Instance, minS: number?, maxS: number?): UITextSizeConstraint
+    local c = Instance.new("UITextSizeConstraint")
+    c.MinTextSize = minS or 12
+    c.MaxTextSize = maxS or 22
+    c.Parent = parent
+    return c
+end
+
+local function getScale(): number
+    local cam = workspace.CurrentCamera
+    if not cam then return 1.05 end
+    local vp = cam.ViewportSize
+    if vp.X < 600 then return 0.85
+    elseif vp.X < 1024 then return 1.0
+    else return 1.05 end
+end
+
+-- Persistent sounds
+local function createSound(id: string, volume: number): Sound
+    local s = Instance.new("Sound")
+    s.SoundId = id
+    s.Volume = volume
+    s.Parent = SoundService
+    return s
+end
+
+local soundOpen  = createSound(Theme.SoundOpen,  0.30)
+local soundClose = createSound(Theme.SoundClose, 0.20)
+local soundClick = createSound(Theme.SoundClick, 0.15)
+
+-- ================================================================
+-- BUTTON HOVER / CLICK EFFECTS
+-- ================================================================
+local function applyButtonFx(button: GuiButton, baseColor: Color3?, hoverBoost: number?)
+    local bc = baseColor or button.BackgroundColor3
+    local boost = hoverBoost or 20
+    local function hoverColor(): Color3
+        return Color3.fromRGB(
+            math.min(bc.R * 255 + boost, 255),
+            math.min(bc.G * 255 + boost, 255),
+            math.min(bc.B * 255 + boost, 255)
+        )
+    end
+    button.MouseEnter:Connect(function()
+        tween(button, Theme.TweenFast, { BackgroundColor3 = hoverColor() })
+    end)
+    button.MouseLeave:Connect(function()
+        tween(button, Theme.TweenFast, { BackgroundColor3 = bc })
+    end)
+    button.MouseButton1Down:Connect(function()
+        soundClick:Play()
+    end)
+end
+
+-- ================================================================
+-- DRAGGABLE (top bar only, like WindUI)
+-- ================================================================
+local function setupDrag(
+    topBar: Frame,
+    closeBtn: TextButton,
+    frame: Frame,
+    uiScale: UIScale,
+    getWindowState: () -> boolean
+)
+    local dragging = false
+    local dragStart: Vector2? = nil
+    local startOffset = UDim2.new(0, 0, 0, 0)
+
+    UserInputService.InputBegan:Connect(function(input: InputObject, gameProcessed: boolean)
+        if gameProcessed then return end
+        if not getWindowState() then return end
+        if input.UserInputType ~= Enum.UserInputType.MouseButton1
+            and input.UserInputType ~= Enum.UserInputType.Touch then return end
+
+        local pos = input.Position
+        local abs = topBar.AbsolutePosition
+        local sz  = topBar.AbsoluteSize
+        if pos.X < abs.X or pos.X > abs.X + sz.X or pos.Y < abs.Y or pos.Y > abs.Y + sz.Y then
+            return
+        end
+
+        -- Exclude close button clicks
+        local cAbs = closeBtn.AbsolutePosition
+        local cSz  = closeBtn.AbsoluteSize
+        if pos.X >= cAbs.X and pos.X <= cAbs.X + cSz.X
+            and pos.Y >= cAbs.Y and pos.Y <= cAbs.Y + cSz.Y then
+            return
+        end
+
+        dragging = true
+        dragStart = pos
+        startOffset = frame.Position
+        tween(uiScale, Theme.TweenFast, { Scale = getScale() * 0.97 })
+        tween(frame, Theme.TweenFast, { BackgroundTransparency = 0.10 })
+    end)
+
+    UserInputService.InputChanged:Connect(function(input: InputObject)
+        if not dragging or not dragStart then return end
+        if input.UserInputType ~= Enum.UserInputType.MouseMovement
+            and input.UserInputType ~= Enum.UserInputType.Touch then return end
+
+        local delta = input.Position - dragStart
+        local newX = startOffset.X.Offset + delta.X
+        local newY = startOffset.Y.Offset + delta.Y
+        frame.Position = UDim2.new(startOffset.X.Scale, newX, startOffset.Y.Scale, newY)
+
+        -- Clamp to viewport
+        local vp = workspace.CurrentCamera.ViewportSize
+        local fAbs = frame.AbsolutePosition
+        local fSz  = frame.AbsoluteSize
+        local px, py = 0, 0
+        if fAbs.X < 0 then px = -fAbs.X
+        elseif fAbs.X + fSz.X > vp.X then px = vp.X - (fAbs.X + fSz.X) end
+        if fAbs.Y < 0 then py = -fAbs.Y
+        elseif fAbs.Y + fSz.Y > vp.Y then py = vp.Y - (fAbs.Y + fSz.Y) end
+        if px ~= 0 or py ~= 0 then
+            local cur = frame.Position
+            frame.Position = UDim2.new(cur.X.Scale, cur.X.Offset + px, cur.Y.Scale, cur.Y.Offset + py)
+        end
+    end)
+
+    UserInputService.InputEnded:Connect(function(input: InputObject)
+        if input.UserInputType ~= Enum.UserInputType.MouseButton1
+            and input.UserInputType ~= Enum.UserInputType.Touch then return end
+        if dragging then
+            dragging = false
+            dragStart = nil
+            tween(uiScale, Theme.TweenFast, { Scale = getScale() })
+            tween(frame, Theme.TweenFast, { BackgroundTransparency = 0 })
+        end
+    end)
+end
+
+-- ================================================================
+-- SECTION CLASS (controls)
+-- ================================================================
+local SectionClass = {}
+SectionClass.__index = SectionClass
+
+function SectionClass:_nextOrder(): number
+    self._counter = self._counter + 10
+    return self._counter
+end
+
+function SectionClass:Toggle(options: {[string]: any}?)
+    options = options or {}
+    local title    = options.Title or "Toggle"
+    local value    = options.Value == true
+    local callback = options.Callback
+
+    local row = Instance.new("Frame")
+    row.Size = UDim2.new(1, 0, 0, 32)
+    row.BackgroundColor3 = Theme.Control
+    row.BackgroundTransparency = 0.3
+    row.BorderSizePixel = 0
+    row.LayoutOrder = self:_nextOrder()
+    row.ZIndex = 3
+    row.Parent = self._frame
+    corner(row, UDim.new(0, 8))
+
+    local rowPad = Instance.new("UIPadding")
+    rowPad.PaddingLeft = UDim.new(0, 10)
+    rowPad.PaddingRight = UDim.new(0, 6)
+    rowPad.Parent = row
+
+    local label = Instance.new("TextLabel")
+    label.Size = UDim2.new(1, -60, 1, 0)
+    label.BackgroundTransparency = 1
+    label.Text = title
+    label.Font = Enum.Font.Gotham
+    label.TextColor3 = Theme.Text
+    label.TextScaled = true
+    label.TextXAlignment = Enum.TextXAlignment.Left
+    label.ZIndex = 4
+    label.Parent = row
+    textConstraint(label, 12, 16)
+
+    local switch = Instance.new("Frame")
+    switch.Size = UDim2.new(0, 40, 0, 20)
+    switch.Position = UDim2.new(1, -40, 0.5, -10)
+    switch.BackgroundColor3 = value and Theme.Accent or Theme.Control
+    switch.BorderSizePixel = 0
+    switch.ZIndex = 4
+    switch.Parent = row
+    corner(switch, UDim.new(1, 0))
+    stroke(switch, 1, 0.7)
+
+    local knob = Instance.new("Frame")
+    knob.Size = UDim2.new(0, 16, 0, 16)
+    knob.Position = value and UDim2.new(1, -18, 0.5, -8) or UDim2.new(0, 2, 0.5, -8)
+    knob.BackgroundColor3 = Theme.Text
+    knob.BorderSizePixel = 0
+    knob.ZIndex = 5
+    knob.Parent = switch
+    corner(knob, UDim.new(1, 0))
+
+    local btn = Instance.new("TextButton")
+    btn.Size = UDim2.new(1, 0, 1, 0)
+    btn.BackgroundTransparency = 1
+    btn.Text = ""
+    btn.ZIndex = 6
+    btn.Parent = row
+
+    local currentValue = value
+    local function setValue(v: boolean, fire: boolean?)
+        currentValue = v
+        tween(knob, Theme.TweenFast, {
+            Position = v and UDim2.new(1, -18, 0.5, -8) or UDim2.new(0, 2, 0.5, -8)
+        })
+        tween(switch, Theme.TweenFast, {
+            BackgroundColor3 = v and Theme.Accent or Theme.Control
+        })
+        if fire and callback then task.spawn(callback, v) end
+    end
+
+    btn.MouseButton1Click:Connect(function()
+        soundClick:Play()
+        setValue(not currentValue, true)
+    end)
+
+    return {
+        Set = function(v: boolean) setValue(v, false) end,
+        Get = function() return currentValue end,
+        Instance = row,
+    }
+end
+
+function SectionClass:Button(options: {[string]: any}?)
+    options = options or {}
+    local title    = options.Title or "Button"
+    local callback = options.Callback
+
+    local btn = Instance.new("TextButton")
+    btn.Size = UDim2.new(1, 0, 0, 32)
+    btn.BackgroundColor3 = Theme.Control
+    btn.Text = title
+    btn.Font = Enum.Font.Gotham
+    btn.TextColor3 = Theme.Text
+    btn.TextScaled = true
+    btn.AutoButtonColor = false
+    btn.BorderSizePixel = 0
+    btn.LayoutOrder = self:_nextOrder()
+    btn.ZIndex = 3
+    btn.Parent = self._frame
+    corner(btn, UDim.new(0, 8))
+    stroke(btn, 1, 0.9)
+    textConstraint(btn, 12, 16)
+    applyButtonFx(btn, Theme.Control)
+
+    btn.MouseButton1Click:Connect(function()
+        if callback then task.spawn(callback) end
+    end)
+
+    return btn
+end
+
+function SectionClass:Slider(options: {[string]: any}?)
+    options = options or {}
+    local title    = options.Title or "Slider"
+    local min      = options.Min or 0
+    local max      = options.Max or 100
+    local default  = options.Default or min
+    local callback = options.Callback
+
+    local container = Instance.new("Frame")
+    container.Size = UDim2.new(1, 0, 0, 48)
+    container.BackgroundColor3 = Theme.Control
+    container.BackgroundTransparency = 0.3
+    container.BorderSizePixel = 0
+    container.LayoutOrder = self:_nextOrder()
+    container.ZIndex = 3
+    container.Parent = self._frame
+    corner(container, UDim.new(0, 8))
+
+    local cPad = Instance.new("UIPadding")
+    cPad.PaddingLeft = UDim.new(0, 10)
+    cPad.PaddingRight = UDim.new(0, 10)
+    cPad.PaddingTop = UDim.new(0, 8)
+    cPad.PaddingBottom = UDim.new(0, 8)
+    cPad.Parent = container
+
+    local label = Instance.new("TextLabel")
+    label.Size = UDim2.new(1, -50, 0, 14)
+    label.Position = UDim2.new(0, 0, 0, 0)
+    label.BackgroundTransparency = 1
+    label.Text = title
+    label.Font = Enum.Font.Gotham
+    label.TextColor3 = Theme.Text
+    label.TextScaled = true
+    label.TextXAlignment = Enum.TextXAlignment.Left
+    label.ZIndex = 4
+    label.Parent = container
+    textConstraint(label, 12, 14)
+
+    local valueLbl = Instance.new("TextLabel")
+    valueLbl.Size = UDim2.new(0, 44, 0, 14)
+    valueLbl.Position = UDim2.new(1, -44, 0, 0)
+    valueLbl.BackgroundTransparency = 1
+    valueLbl.Text = tostring(default)
+    valueLbl.Font = Enum.Font.GothamBold
+    valueLbl.TextColor3 = Theme.Accent
+    valueLbl.TextScaled = true
+    valueLbl.TextXAlignment = Enum.TextXAlignment.Right
+    valueLbl.ZIndex = 4
+    valueLbl.Parent = container
+    textConstraint(valueLbl, 10, 14)
+
+    local track = Instance.new("Frame")
+    track.Size = UDim2.new(1, 0, 0, 6)
+    track.Position = UDim2.new(0, 0, 1, -6)
+    track.BackgroundColor3 = Theme.SideBar
+    track.BorderSizePixel = 0
+    track.ZIndex = 4
+    track.Parent = container
+    corner(track, UDim.new(1, 0))
+
+    local fill = Instance.new("Frame")
+    local pct0 = (default - min) / math.max(max - min, 0.0001)
+    fill.Size = UDim2.new(pct0, 0, 1, 0)
+    fill.BackgroundColor3 = Theme.Accent
+    fill.BorderSizePixel = 0
+    fill.ZIndex = 5
+    fill.Parent = track
+    corner(fill, UDim.new(1, 0))
+
+    local btn = Instance.new("TextButton")
+    btn.Size = UDim2.new(1, 0, 1, 0)
+    btn.BackgroundTransparency = 1
+    btn.Text = ""
+    btn.ZIndex = 6
+    btn.Parent = container
+
+    local currentValue = default
+    local dragging = false
+
+    local function setFromX(x: number, fire: boolean)
+        local absTrack = track.AbsolutePosition.X
+        local w = track.AbsoluteSize.X
+        if w <= 0 then return end
+        local pct = math.clamp((x - absTrack) / w, 0, 1)
+        local v = min + pct * (max - min)
+        if (max == math.floor(max)) and (min == math.floor(min)) then
+            v = math.round(v)
+        end
+        currentValue = v
+        valueLbl.Text = tostring(v)
+        fill.Size = UDim2.new(pct, 0, 1, 0)
+        if fire and callback then task.spawn(callback, v) end
+    end
+
+    btn.MouseButton1Down:Connect(function()
+        dragging = true
+        setFromX(UserInputService:GetMouseLocation().X, true)
+    end)
+
+    UserInputService.InputChanged:Connect(function(input: InputObject)
+        if not dragging then return end
+        if input.UserInputType == Enum.UserInputType.MouseMovement then
+            setFromX(UserInputService:GetMouseLocation().X, true)
+        elseif input.UserInputType == Enum.UserInputType.Touch then
+            setFromX(input.Position.X, true)
+        end
+    end)
+
+    UserInputService.InputEnded:Connect(function(input: InputObject)
+        if input.UserInputType == Enum.UserInputType.MouseButton1
+            or input.UserInputType == Enum.UserInputType.Touch then
+            dragging = false
+        end
+    end)
+
+    return {
+        Set = function(v: number)
+            v = math.clamp(v, min, max)
+            local pct = (v - min) / math.max(max - min, 0.0001)
+            currentValue = v
+            valueLbl.Text = tostring(v)
+            fill.Size = UDim2.new(pct, 0, 1, 0)
+        end,
+        Get = function() return currentValue end,
+        Instance = container,
+    }
+end
+
+function SectionClass:TextBox(options: {[string]: any}?)
+    options = options or {}
+    local title       = options.Title or "Input"
+    local placeholder = options.Placeholder or ""
+    local default     = options.Default or ""
+    local callback    = options.Callback
+
+    local container = Instance.new("Frame")
+    container.Size = UDim2.new(1, 0, 0, 48)
+    container.BackgroundColor3 = Theme.Control
+    container.BackgroundTransparency = 0.3
+    container.BorderSizePixel = 0
+    container.LayoutOrder = self:_nextOrder()
+    container.ZIndex = 3
+    container.Parent = self._frame
+    corner(container, UDim.new(0, 8))
+
+    local cPad = Instance.new("UIPadding")
+    cPad.PaddingLeft = UDim.new(0, 10)
+    cPad.PaddingRight = UDim.new(0, 10)
+    cPad.PaddingTop = UDim.new(0, 6)
+    cPad.PaddingBottom = UDim.new(0, 6)
+    cPad.Parent = container
+
+    local label = Instance.new("TextLabel")
+    label.Size = UDim2.new(1, 0, 0, 14)
+    label.Position = UDim2.new(0, 0, 0, 0)
+    label.BackgroundTransparency = 1
+    label.Text = title
+    label.Font = Enum.Font.Gotham
+    label.TextColor3 = Theme.TextMuted
+    label.TextScaled = true
+    label.TextXAlignment = Enum.TextXAlignment.Left
+    label.ZIndex = 4
+    label.Parent = container
+    textConstraint(label, 10, 12)
+
+    local box = Instance.new("TextBox")
+    box.Size = UDim2.new(1, 0, 0, 18)
+    box.Position = UDim2.new(0, 0, 0, 16)
+    box.BackgroundTransparency = 1
+    box.Text = default
+    box.PlaceholderText = placeholder
+    box.Font = Enum.Font.Gotham
+    box.TextColor3 = Theme.Text
+    box.PlaceholderColor3 = Theme.TextMuted
+    box.TextScaled = true
+    box.TextXAlignment = Enum.TextXAlignment.Left
+    box.ClearTextOnFocus = false
+    box.ZIndex = 4
+    box.Parent = container
+    textConstraint(box, 12, 14)
+
+    box.FocusLost:Connect(function(enter: boolean)
+        if callback then task.spawn(callback, box.Text, enter) end
+    end)
+
+    return box
+end
+
+function SectionClass:Dropdown(options: {[string]: any}?)
+    options = options or {}
+    local title    = options.Title or "Dropdown"
+    local opts     = options.Options or {}
+    local default  = options.Default or (opts[1] or "")
+    local callback = options.Callback
+
+    local ITEM_H = 26
+    local container = Instance.new("Frame")
+    container.Size = UDim2.new(1, 0, 0, 32)
+    container.BackgroundColor3 = Theme.Control
+    container.BackgroundTransparency = 0.3
+    container.BorderSizePixel = 0
+    container.LayoutOrder = self:_nextOrder()
+    container.ZIndex = 3
+    container.ClipsDescendants = true
+    container.Parent = self._frame
+    corner(container, UDim.new(0, 8))
+
+    local header = Instance.new("Frame")
+    header.Size = UDim2.new(1, 0, 0, 32)
+    header.BackgroundTransparency = 1
+    header.ZIndex = 4
+    header.Parent = container
+
+    local hPad = Instance.new("UIPadding")
+    hPad.PaddingLeft = UDim.new(0, 10)
+    hPad.PaddingRight = UDim.new(0, 10)
+    hPad.Parent = header
+
+    local label = Instance.new("TextLabel")
+    label.Size = UDim2.new(0.4, 0, 1, 0)
+    label.BackgroundTransparency = 1
+    label.Text = title
+    label.Font = Enum.Font.Gotham
+    label.TextColor3 = Theme.TextMuted
+    label.TextScaled = true
+    label.TextXAlignment = Enum.TextXAlignment.Left
+    label.ZIndex = 5
+    label.Parent = header
+    textConstraint(label, 12, 14)
+
+    local valueLbl = Instance.new("TextLabel")
+    valueLbl.Size = UDim2.new(0.6, 0, 1, 0)
+    valueLbl.Position = UDim2.new(0.4, 0, 0, 0)
+    valueLbl.BackgroundTransparency = 1
+    valueLbl.Text = default .. " ▾"
+    valueLbl.Font = Enum.Font.Gotham
+    valueLbl.TextColor3 = Theme.Text
+    valueLbl.TextScaled = true
+    valueLbl.TextXAlignment = Enum.TextXAlignment.Right
+    valueLbl.ZIndex = 5
+    valueLbl.Parent = header
+    textConstraint(valueLbl, 12, 14)
+
+    local btn = Instance.new("TextButton")
+    btn.Size = UDim2.new(1, 0, 1, 0)
+    btn.BackgroundTransparency = 1
+    btn.Text = ""
+    btn.ZIndex = 6
+    btn.Parent = header
+
+    local list = Instance.new("Frame")
+    list.Size = UDim2.new(1, -8, 0, #opts * ITEM_H)
+    list.Position = UDim2.new(0, 4, 0, 34)
+    list.BackgroundTransparency = 1
+    list.Visible = false
+    list.ZIndex = 7
+    list.Parent = container
+
+    local listLayout = Instance.new("UIListLayout")
+    listLayout.Padding = UDim.new(0, 2)
+    listLayout.Parent = list
+
+    local currentValue = default
+    local opened = false
+
+    local function setValue(v: string, fire: boolean)
+        currentValue = v
+        valueLbl.Text = v .. " ▾"
+        if fire and callback then task.spawn(callback, v) end
+    end
+
+    for i, opt in ipairs(opts) do
+        local item = Instance.new("TextButton")
+        item.Size = UDim2.new(1, 0, 0, ITEM_H - 2)
+        item.BackgroundColor3 = Theme.Control
+        item.BackgroundTransparency = 0.5
+        item.Text = opt
+        item.Font = Enum.Font.Gotham
+        item.TextColor3 = Theme.Text
+        item.TextScaled = true
+        item.AutoButtonColor = false
+        item.BorderSizePixel = 0
+        item.LayoutOrder = i
+        item.ZIndex = 8
+        item.Parent = list
+        corner(item, UDim.new(0, 6))
+        textConstraint(item, 10, 14)
+
+        item.MouseEnter:Connect(function()
+            tween(item, Theme.TweenFast, { BackgroundTransparency = 0.3 })
+        end)
+        item.MouseLeave:Connect(function()
+            tween(item, Theme.TweenFast, { BackgroundTransparency = 0.5 })
+        end)
+        item.MouseButton1Click:Connect(function()
+            soundClick:Play()
+            setValue(opt, true)
+            opened = false
+            list.Visible = false
+            tween(container, Theme.TweenFast, { Size = UDim2.new(1, 0, 0, 32) })
+        end)
+    end
+
+    btn.MouseButton1Click:Connect(function()
+        soundClick:Play()
+        opened = not opened
+        if opened then
+            list.Visible = true
+            tween(container, Theme.TweenFast, { Size = UDim2.new(1, 0, 0, 32 + #opts * ITEM_H + 4) })
+        else
+            list.Visible = false
+            tween(container, Theme.TweenFast, { Size = UDim2.new(1, 0, 0, 32) })
+        end
+    end)
+
+    return {
+        Set = function(v: string) setValue(v, false) end,
+        Get = function() return currentValue end,
+        Instance = container,
+    }
+end
+
+function SectionClass:Label(options: {[string]: any}?)
+    options = options or {}
+    local text = options.Title or options.Text or "Label"
+    local lbl = Instance.new("TextLabel")
+    lbl.Size = UDim2.new(1, 0, 0, 20)
+    lbl.BackgroundTransparency = 1
+    lbl.Text = text
+    lbl.Font = Enum.Font.Gotham
+    lbl.TextColor3 = Theme.TextMuted
+    lbl.TextScaled = true
+    lbl.TextXAlignment = Enum.TextXAlignment.Left
+    lbl.LayoutOrder = self:_nextOrder()
+    lbl.ZIndex = 3
+    lbl.Parent = self._frame
+    textConstraint(lbl, 12, 14)
+    return lbl
+end
+
+function SectionClass:Divider()
+    local div = Instance.new("Frame")
+    div.Size = UDim2.new(1, 0, 0, 1)
+    div.BackgroundColor3 = Theme.Stroke
+    div.BackgroundTransparency = 0.8
+    div.BorderSizePixel = 0
+    div.LayoutOrder = self:_nextOrder()
+    div.ZIndex = 3
+    div.Parent = self._frame
+    return div
+end
+
+-- ================================================================
+-- TAB CLASS
+-- ================================================================
+local TabClass = {}
+TabClass.__index = TabClass
+
+function TabClass:Section(options: {[string]: any}?)
+    options = options or {}
+    local name = options.Title or ""
+
+    local sectionFrame = Instance.new("Frame")
+    sectionFrame.Name = "Section_" .. (name ~= "" and name:gsub("%s+", "_") or "NoTitle")
+    sectionFrame.Size = UDim2.new(1, 0, 0, 0)
+    sectionFrame.AutomaticSize = Enum.AutomaticSize.Y
+    sectionFrame.BackgroundColor3 = Theme.Section
+    sectionFrame.BackgroundTransparency = 0.3
+    sectionFrame.BorderSizePixel = 0
+    sectionFrame.LayoutOrder = self._sectionCounter
+    sectionFrame.ZIndex = 2
+    sectionFrame.Parent = self._content
+    corner(sectionFrame)
+    stroke(sectionFrame, 1, 0.9)
+    padding(sectionFrame, 10)
+    self._sectionCounter += 1
+
+    local sectionLayout = Instance.new("UIListLayout")
+    sectionLayout.Padding = UDim.new(0, 8)
+    sectionLayout.SortOrder = Enum.SortOrder.LayoutOrder
+    sectionLayout.Parent = sectionFrame
+
+    if name ~= "" then
+        local titleLbl = Instance.new("TextLabel")
+        titleLbl.Size = UDim2.new(1, 0, 0, 20)
+        titleLbl.BackgroundTransparency = 1
+        titleLbl.Text = name
+        titleLbl.Font = Enum.Font.GothamBold
+        titleLbl.TextColor3 = Theme.Text
+        titleLbl.TextScaled = true
+        titleLbl.TextXAlignment = Enum.TextXAlignment.Left
+        titleLbl.LayoutOrder = 0
+        titleLbl.ZIndex = 3
+        titleLbl.Parent = sectionFrame
+        textConstraint(titleLbl, 12, 16)
+    end
+
+    local section = setmetatable({
+        _frame = sectionFrame,
+        _layout = sectionLayout,
+        _counter = 0,
+    }, SectionClass)
+
+    return section
+end
+
+-- ================================================================
+-- WINDOW CLASS
+-- ================================================================
+local WindowClass = {}
+WindowClass.__index = WindowClass
+
+function WindowClass:Tab(options: {[string]: any}?)
+    options = options or {}
+    local name = options.Title or "Tab"
+    local icon = options.Icon or ""
+
+    local content = Instance.new("ScrollingFrame")
+    content.Name = "Tab_" .. name:gsub("%s+", "_")
+    content.Size = UDim2.new(1, 0, 1, 0)
+    content.BackgroundTransparency = 1
+    content.BorderSizePixel = 0
+    content.ScrollBarThickness = 4
+    content.ScrollBarImageColor3 = Theme.Text
+    content.ScrollBarImageTransparency = 0.7
+    content.CanvasSize = UDim2.new(0, 0, 0, 0)
+    content.AutomaticCanvasSize = Enum.AutomaticSize.Y
+    content.Visible = false
+    content.ZIndex = 2
+    content.Parent = self._contentContainer
+    padding(content, 12)
+
+    local layout = Instance.new("UIListLayout")
+    layout.Padding = UDim.new(0, 10)
+    layout.SortOrder = Enum.SortOrder.LayoutOrder
+    layout.Parent = content
+
+    local tabButton = Instance.new("TextButton")
+    tabButton.Size = UDim2.new(1, 0, 0, 36)
+    tabButton.BackgroundColor3 = Theme.Control
+    tabButton.BackgroundTransparency = 1
+    tabButton.Text = (icon ~= "" and (icon .. "  ") or "") .. name
+    tabButton.Font = Enum.Font.Gotham
+    tabButton.TextColor3 = Theme.TextMuted
+    tabButton.TextXAlignment = Enum.TextXAlignment.Left
+    tabButton.TextScaled = true
+    tabButton.AutoButtonColor = false
+    tabButton.BorderSizePixel = 0
+    tabButton.ZIndex = 3
+    tabButton.Parent = self._sidebarScroll
+    corner(tabButton, UDim.new(0, 8))
+    textConstraint(tabButton, 12, 16)
+
+    local btnPad = Instance.new("UIPadding")
+    btnPad.PaddingLeft = UDim.new(0, 10)
+    btnPad.PaddingRight = UDim.new(0, 10)
+    btnPad.Parent = tabButton
+
+    local tab = setmetatable({
+        _window = self,
+        _content = content,
+        _button = tabButton,
+        _name = name,
+        _sectionCounter = 1,
+    }, TabClass)
+
+    tabButton.MouseButton1Click:Connect(function()
+        soundClick:Play()
+        self:SelectTab(tab)
+    end)
+
+    tabButton.MouseEnter:Connect(function()
+        if self._currentTab ~= tab then
+            tween(tabButton, Theme.TweenFast, {
+                BackgroundTransparency = 0.7,
+                TextColor3 = Theme.Text,
+            })
+        end
+    end)
+    tabButton.MouseLeave:Connect(function()
+        if self._currentTab ~= tab then
+            tween(tabButton, Theme.TweenFast, {
+                BackgroundTransparency = 1,
+                TextColor3 = Theme.TextMuted,
+            })
+        end
+    end)
+
+    table.insert(self._tabs, tab)
+
+    if not self._currentTab then
+        self:SelectTab(tab)
+    end
+
+    return tab
+end
+
+function WindowClass:SelectTab(tab)
+    if self._currentTab == tab then return end
+    if self._currentTab then
+        self._currentTab._content.Visible = false
+        tween(self._currentTab._button, Theme.TweenFast, {
+            BackgroundTransparency = 1,
+            TextColor3 = Theme.TextMuted,
+        })
+    end
+    tab._content.Visible = true
+    tween(tab._button, Theme.TweenFast, {
+        BackgroundTransparency = 0.5,
+        TextColor3 = Theme.Text,
+    })
+    self._currentTab = tab
+end
+
+function WindowClass:Open()
+    if self._isOpen then return end
+    self._isOpen = true
+    self._screenGui.Enabled = true
+    self._mainFrame.Visible = true
+    self._mainFrame.BackgroundTransparency = 1
+    self._uiScale.Scale = 0.85
+    tween(self._mainFrame, Theme.TweenSlow, { BackgroundTransparency = 0 })
+    tween(self._uiScale, Theme.TweenSlow, { Scale = getScale() })
+    soundOpen:Play()
+end
+
+function WindowClass:Close()
+    if not self._isOpen then return end
+    self._isOpen = false
+    tween(self._mainFrame, Theme.TweenNormal, { BackgroundTransparency = 1 })
+    local tw = TweenService:Create(
+        self._uiScale,
+        TweenInfo.new(Theme.TweenNormal, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+        { Scale = 0.85 }
+    )
+    tw:Play()
+    soundClose:Play()
+    tw.Completed:Connect(function()
+        if not self._isOpen then
+            self._mainFrame.Visible = false
+        end
+    end)
+end
+
+function WindowClass:Toggle()
+    if self._isOpen then self:Close() else self:Open() end
+end
+
+function WindowClass:Destroy()
+    self._screenGui:Destroy()
+    self._destroyed = true
+end
+
+-- ================================================================
+-- LIBRARY: CreateWindow
+-- ================================================================
+local MainUI = {}
+MainUI.__index = MainUI
+
+function MainUI:CreateWindow(options: {[string]: any}?)
+    options = options or {}
+    local title      = options.Title or "MainUI"
+    local author     = options.Author or ""
+    local size       = options.Size or UDim2.fromOffset(580, 460)
+    local sideBarW   = options.SideBarWidth or Theme.SideBarW
+    local toggleKey  = options.ToggleKey
+
+    -- ScreenGui
+    local screenGui = Instance.new("ScreenGui")
+    screenGui.Name = "MainUI_" .. title:gsub("[^%w_]", "_")
+    screenGui.IgnoreGuiInset = true
+    screenGui.ResetOnSpawn = false
+    screenGui.ScreenInsets = Enum.ScreenInsets.DeviceSafeInsets
+    screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+    screenGui.DisplayOrder = 100
+    screenGui.Parent = playerGui
+
+    local uiScale = Instance.new("UIScale")
+    uiScale.Scale = getScale()
+    uiScale.Parent = screenGui
+
+    -- Shadow
+    local shadow = Instance.new("Frame")
+    shadow.Name = "DropShadow"
+    shadow.AnchorPoint = Vector2.new(0.5, 0.5)
+    shadow.Position = UDim2.new(0.5, 0, 0.5, 10)
+    shadow.Size = size
+    shadow.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+    shadow.BackgroundTransparency = 0.7
+    shadow.BorderSizePixel = 0
+    shadow.ZIndex = 0
+    shadow.Parent = uiScale
+    corner(shadow)
+
+    -- Main
+    local mainFrame = Instance.new("Frame")
+    mainFrame.Name = "MainFrame"
+    mainFrame.AnchorPoint = Vector2.new(0.5, 0.5)
+    mainFrame.Position = UDim2.new(0.5, 0, 0.5, 0)
+    mainFrame.Size = size
+    mainFrame.BackgroundColor3 = Theme.BG
+    mainFrame.BorderSizePixel = 0
+    mainFrame.ClipsDescendants = true
+    mainFrame.ZIndex = 1
+    mainFrame.Parent = uiScale
+    corner(mainFrame)
+    stroke(mainFrame)
+    gradient(mainFrame, Theme.BGTop, Theme.BG, 45)
+
+    local sizeC = Instance.new("UISizeConstraint")
+    sizeC.MinSize = Vector2.new(340, 240)
+    sizeC.MaxSize = Vector2.new(1200, 900)
+    sizeC.Parent = mainFrame
+
+    local function syncShadow()
+        shadow.Position = UDim2.new(
+            mainFrame.Position.X.Scale, mainFrame.Position.X.Offset,
+            mainFrame.Position.Y.Scale, mainFrame.Position.Y.Offset + 10
+        )
+        shadow.Size = mainFrame.Size
+    end
+    mainFrame:GetPropertyChangedSignal("Position"):Connect(syncShadow)
+    mainFrame:GetPropertyChangedSignal("Size"):Connect(syncShadow)
+
+    -- Top bar
+    local topBar = Instance.new("Frame")
+    topBar.Name = "TopBar"
+    topBar.Size = UDim2.new(1, 0, 0, Theme.TopBarH)
+    topBar.BackgroundColor3 = Theme.TopBar
+    topBar.BorderSizePixel = 0
+    topBar.ZIndex = 3
+    topBar.Parent = mainFrame
+    corner(topBar)
+    stroke(topBar, 1, 0.9)
+
+    local titleLbl = Instance.new("TextLabel")
+    titleLbl.Size = UDim2.new(1, -110, 1, 0)
+    titleLbl.Position = UDim2.new(0, 16, 0, 0)
+    titleLbl.BackgroundTransparency = 1
+    titleLbl.Text = title
+    titleLbl.Font = Enum.Font.GothamBold
+    titleLbl.TextColor3 = Theme.Text
+    titleLbl.TextScaled = true
+    titleLbl.TextXAlignment = Enum.TextXAlignment.Left
+    titleLbl.ZIndex = 4
+    titleLbl.Parent = topBar
+    textConstraint(titleLbl, 12, 20)
+
+    if author ~= "" then
+        local authorLbl = Instance.new("TextLabel")
+        authorLbl.Size = UDim2.new(0, 80, 1, 0)
+        authorLbl.Position = UDim2.new(1, -110, 0, 0)
+        authorLbl.BackgroundTransparency = 1
+        authorLbl.Text = author
+        authorLbl.Font = Enum.Font.Gotham
+        authorLbl.TextColor3 = Theme.TextMuted
+        authorLbl.TextScaled = true
+        authorLbl.TextXAlignment = Enum.TextXAlignment.Right
+        authorLbl.ZIndex = 4
+        authorLbl.Parent = topBar
+        textConstraint(authorLbl, 10, 16)
+    end
+
+    local closeBtn = Instance.new("TextButton")
+    closeBtn.Size = UDim2.new(0, 28, 0, 28)
+    closeBtn.Position = UDim2.new(1, -36, 0.5, -14)
+    closeBtn.BackgroundColor3 = Theme.Control
+    closeBtn.Text = "✕"
+    closeBtn.Font = Enum.Font.GothamBold
+    closeBtn.TextColor3 = Theme.Text
+    closeBtn.TextScaled = true
+    closeBtn.AutoButtonColor = false
+    closeBtn.BorderSizePixel = 0
+    closeBtn.ZIndex = 4
+    closeBtn.Parent = topBar
+    corner(closeBtn, UDim.new(0, 6))
+    textConstraint(closeBtn, 12, 16)
+    applyButtonFx(closeBtn, Theme.Control)
+
+    -- Sidebar
+    local sideBar = Instance.new("Frame")
+    sideBar.Name = "SideBar"
+    sideBar.Position = UDim2.new(0, 0, 0, Theme.TopBarH)
+    sideBar.Size = UDim2.new(0, sideBarW, 1, -Theme.TopBarH)
+    sideBar.BackgroundColor3 = Theme.SideBar
+    sideBar.BorderSizePixel = 0
+    sideBar.ZIndex = 2
+    sideBar.Parent = mainFrame
+
+    local sidebarScroll = Instance.new("ScrollingFrame")
+    sidebarScroll.Size = UDim2.new(1, 0, 1, 0)
+    sidebarScroll.BackgroundTransparency = 1
+    sidebarScroll.BorderSizePixel = 0
+    sidebarScroll.ScrollBarThickness = 3
+    sidebarScroll.ScrollBarImageColor3 = Theme.Text
+    sidebarScroll.ScrollBarImageTransparency = 0.7
+    sidebarScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+    sidebarScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+    sidebarScroll.ZIndex = 2
+    sidebarScroll.Parent = sideBar
+    padding(sidebarScroll, 8)
+
+    local sidebarLayout = Instance.new("UIListLayout")
+    sidebarLayout.Padding = UDim.new(0, 4)
+    sidebarLayout.SortOrder = Enum.SortOrder.LayoutOrder
+    sidebarLayout.Parent = sidebarScroll
+
+    -- Divider
+    local divider = Instance.new("Frame")
+    divider.Position = UDim2.new(0, sideBarW, 0, Theme.TopBarH)
+    divider.Size = UDim2.new(0, 1, 1, -Theme.TopBarH)
+    divider.BackgroundColor3 = Theme.Stroke
+    divider.BackgroundTransparency = 0.85
+    divider.BorderSizePixel = 0
+    divider.ZIndex = 3
+    divider.Parent = mainFrame
+
+    -- Content container
+    local contentContainer = Instance.new("Frame")
+    contentContainer.Name = "ContentContainer"
+    contentContainer.Position = UDim2.new(0, sideBarW, 0, Theme.TopBarH)
+    contentContainer.Size = UDim2.new(1, -sideBarW, 1, -Theme.TopBarH)
+    contentContainer.BackgroundTransparency = 1
+    contentContainer.ZIndex = 2
+    contentContainer.Parent = mainFrame
+
+    -- Window instance
+    local window = setmetatable({
+        _screenGui = screenGui,
+        _mainFrame = mainFrame,
+        _uiScale = uiScale,
+        _contentContainer = contentContainer,
+        _sideBar = sideBar,
+        _sidebarScroll = sidebarScroll,
+        _tabs = {},
+        _currentTab = nil,
+        _isOpen = false,
+        _destroyed = false,
+    }, WindowClass)
+
+    -- Connect close
+    closeBtn.MouseButton1Click:Connect(function()
+        window:Close()
+    end)
+
+    -- Setup drag
+    setupDrag(topBar, closeBtn, mainFrame, uiScale, function()
+        return window._isOpen
+    end)
+
+    -- Responsive
+    local cam = workspace.CurrentCamera
+    if cam then
+        cam:GetPropertyChangedSignal("ViewportSize"):Connect(function()
+            task.defer(function()
+                if window._isOpen then
+                    tween(uiScale, Theme.TweenSlow, { Scale = getScale() })
+                end
+            end)
+        end)
+    end
+
+    -- Optional keybind
+    if toggleKey then
+        UserInputService.InputBegan:Connect(function(input: InputObject, gp: boolean)
+            if gp then return end
+            if input.KeyCode == toggleKey then
+                window:Toggle()
+            end
+        end)
+    end
+
+    -- Initial open
+    window:Open()
+
+    return window
+end
+
+-- ================================================================
+return MainUI
