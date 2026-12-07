@@ -1,6 +1,6 @@
 --[[
     ========================================================
-    Modern Minimalist UI Library - Soft Dark Theme
+    WindUI-Style Custom Library (From Scratch)
     ========================================================
 ]]
 
@@ -11,19 +11,18 @@ local Players = game:GetService("Players")
 local Library = {}
 Library.__index = Library
 
---// الألوان المستوحاة من iOS Dark Mode
+--// الألوان (مستوحاة من WindUI Dark Theme)
 local Theme = {
-    MainBg = Color3.fromRGB(15, 15, 18),      -- #0F0F12
-    CardBg = Color3.fromRGB(26, 26, 30),      -- #1A1A1E
-    TopBar = Color3.fromRGB(20, 20, 24),
-    Text = Color3.fromRGB(232, 232, 236),     -- #E8E8EC
-    TextMuted = Color3.fromRGB(138, 138, 148),-- #8A8A94
-    Accent = Color3.fromRGB(74, 158, 255),    -- #4A9EFF
-    Danger = Color3.fromRGB(255, 107, 107),   -- #FF6B6B
-    Stroke = Color3.fromRGB(255, 255, 255)
+    MainBg = Color3.fromRGB(16, 16, 18),       -- #101012 (خلفية النافذة)
+    PanelBg = Color3.fromRGB(24, 24, 27),      -- #18181B (خلفية الشريط الجانبي والأقسام)
+    ElementBg = Color3.fromRGB(33, 33, 38),    -- #212126 (خلفية العناصر الداخلية)
+    Text = Color3.fromRGB(255, 255, 255),      -- أبيض
+    TextMuted = Color3.fromRGB(161, 161, 170), -- #A1A1AA (نصوص ثانوية)
+    Accent = Color3.fromRGB(0, 145, 255),      -- #0091FF (أزرق)
+    ToggleOff = Color3.fromRGB(63, 63, 70),    -- #3F3F46
+    Stroke = Color3.fromRGB(255, 255, 255)     -- حدود بيضاء شفافة
 }
 
---// أدوات مساعدة
 local function Create(className, props, children)
     local inst = Instance.new(className)
     for k, v in pairs(props or {}) do inst[k] = v end
@@ -35,179 +34,110 @@ local function Tween(inst, time, props)
     TweenService:Create(inst, TweenInfo.new(time, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), props):Play()
 end
 
-local function AddCorner(parent, radius)
+local function MakeCorner(parent, radius)
     return Create("UICorner", { CornerRadius = UDim.new(0, radius), Parent = parent })
 end
 
-local function AddStroke(parent, color, transparency, thickness)
-    return Create("UIStroke", { Color = color or Theme.Stroke, Transparency = transparency or 0.85, Thickness = thickness or 1, Parent = parent })
+local function MakeStroke(parent, transparency)
+    return Create("UIStroke", { Color = Theme.Stroke, Transparency = transparency or 0.85, Thickness = 1, Parent = parent })
 end
 
---// النافذة الرئيسية
+--// إنشاء النافذة
 function Library:CreateWindow(options)
     options = options or {}
-    local titleText = options.Title or "Modern UI"
-    local baseSize = options.Size or UDim2.fromOffset(320, 426) -- نسبة 3:4
+    local titleText = options.Title or "WindUI Style"
+    local size = options.Size or UDim2.fromOffset(580, 400)
 
     local ScreenGui = Create("ScreenGui", {
-        Name = "ModernUI_Library",
+        Name = "WindUI_Custom",
         IgnoreGuiInset = true,
         ResetOnSpawn = false,
         ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
         Parent = Players.LocalPlayer:WaitForChild("PlayerGui")
     })
 
-    local UIScale = Create("UIScale", { Scale = 1, Parent = ScreenGui })
-
-    -- الظل (Drop Shadow)
-    local Shadow = Create("ImageLabel", {
-        Size = UDim2.new(1, 30, 1, 30),
-        Position = UDim2.new(0.5, 0, 0.5, 8),
-        AnchorPoint = Vector2.new(0.5, 0.5),
-        BackgroundTransparency = 1,
-        Image = "rbxassetid://6014261993",
-        ImageColor3 = Color3.fromRGB(0, 0, 0),
-        ImageTransparency = 0.4,
-        ScaleType = Enum.ScaleType.Slice,
-        SliceCenter = Rect.new(49, 49, 450, 450),
-        ZIndex = 0,
-        Parent = ScreenGui
-    })
-    AddCorner(Shadow, 12)
-
-    -- الإطار الرئيسي
     local MainFrame = Create("Frame", {
         Name = "MainFrame",
-        Size = baseSize,
+        Size = size,
         Position = UDim2.new(0.5, 0, 0.5, 0),
         AnchorPoint = Vector2.new(0.5, 0.5),
         BackgroundColor3 = Theme.MainBg,
         BorderSizePixel = 0,
         ClipsDescendants = true,
-        ZIndex = 1,
         Parent = ScreenGui
     })
-    AddCorner(MainFrame, 12)
-    AddStroke(MainFrame, Theme.Stroke, 0.85, 1)
+    MakeCorner(MainFrame, 12)
+    MakeStroke(MainFrame, 0.85)
 
-    local AspectConstraint = Create("UIAspectRatioConstraint", { AspectRatio = 0.75, Parent = MainFrame })
-
-    -- التدرج الخفيف
-    Create("UIGradient", {
-        Color = ColorSequence.new(Theme.MainBg, Color3.fromRGB(26, 26, 30)),
-        Rotation = 90,
-        Parent = MainFrame
-    })
-
-    -- شريط العنوان (Top Bar)
+    -- الشريط العلوي (TopBar)
     local TopBar = Create("Frame", {
-        Size = UDim2.new(1, 0, 0, 60),
-        BackgroundTransparency = 1,
-        ZIndex = 2,
+        Size = UDim2.new(1, 0, 0, 45),
+        BackgroundColor3 = Theme.PanelBg,
+        BorderSizePixel = 0,
         Parent = MainFrame
     })
+    MakeCorner(TopBar, 12)
+    MakeStroke(TopBar, 0.9)
 
-    local Title = Create("TextLabel", {
+    -- عنوان النافذة
+    Create("TextLabel", {
         Size = UDim2.new(1, -100, 1, 0),
-        Position = UDim2.new(0, 50, 0, 0),
+        Position = UDim2.new(0, 20, 0, 0),
         BackgroundTransparency = 1,
         Text = titleText,
         Font = Enum.Font.GothamBold,
         TextColor3 = Theme.Text,
-        TextScaled = true,
-        TextXAlignment = Enum.TextXAlignment.Center,
-        ZIndex = 3,
+        TextSize = 16,
+        TextXAlignment = Enum.TextXAlignment.Left,
         Parent = TopBar
     })
-    Create("UITextSizeConstraint", { MinTextSize = 14, MaxTextSize = 18, Parent = Title })
 
+    -- زر الإغلاق
     local CloseBtn = Create("TextButton", {
-        Size = UDim2.new(0, 32, 0, 32),
-        Position = UDim2.new(1, -48, 0.5, -16),
-        BackgroundColor3 = Theme.CardBg,
-        Text = "✕",
+        Size = UDim2.new(0, 30, 0, 30),
+        Position = UDim2.new(1, -45, 0.5, -15),
+        BackgroundColor3 = Theme.ElementBg,
+        Text = "X",
         Font = Enum.Font.GothamBold,
-        TextColor3 = Theme.TextMuted,
-        TextScaled = true,
+        TextColor3 = Theme.Text,
+        TextSize = 14,
         AutoButtonColor = false,
-        ZIndex = 3,
         Parent = TopBar
     })
-    AddCorner(CloseBtn, 16) -- دائري
-    Create("UITextSizeConstraint", { MinTextSize = 10, MaxTextSize = 14, Parent = CloseBtn })
-
-    CloseBtn.MouseEnter:Connect(function() 
-        Tween(CloseBtn, 0.15, { BackgroundColor3 = Theme.Danger, TextColor3 = Theme.Text })
-    end)
-    CloseBtn.MouseLeave:Connect(function() 
-        Tween(CloseBtn, 0.15, { BackgroundColor3 = Theme.CardBg, TextColor3 = Theme.TextMuted })
-    end)
+    MakeCorner(CloseBtn, 6)
+    CloseBtn.MouseEnter:Connect(function() Tween(CloseBtn, 0.1, {BackgroundColor3 = Color3.fromRGB(255, 50, 50)}) end)
+    CloseBtn.MouseLeave:Connect(function() Tween(CloseBtn, 0.1, {BackgroundColor3 = Theme.ElementBg}) end)
     CloseBtn.MouseButton1Click:Connect(function()
         Tween(MainFrame, 0.2, { BackgroundTransparency = 1 })
-        Tween(UIScale, 0.2, { Scale = 0.8 })
         task.wait(0.2)
         ScreenGui:Destroy()
     end)
 
-    -- شريط التبويبات (Tabs Bar)
-    local TabBar = Create("Frame", {
-        Size = UDim2.new(1, -32, 0, 40),
-        Position = UDim2.new(0, 16, 0, 60),
-        BackgroundTransparency = 1,
-        ZIndex = 2,
+    -- الشريط الجانبي (SideBar)
+    local SideBar = Create("Frame", {
+        Size = UDim2.new(0, 160, 1, -45),
+        Position = UDim2.new(0, 0, 0, 45),
+        BackgroundColor3 = Theme.PanelBg,
+        BorderSizePixel = 0,
         Parent = MainFrame
     })
-    Create("UIListLayout", { 
-        FillDirection = Enum.FillDirection.Horizontal, 
-        Padding = UDim.new(0, 8), 
-        SortOrder = Enum.SortOrder.LayoutOrder, 
-        Parent = TabBar 
-    })
+    Create("UIPadding", { PaddingTop = UDim.new(0, 10), PaddingLeft = UDim.new(0, 10), PaddingRight = UDim.new(0, 10), Parent = SideBar })
+    Create("UIListLayout", { Padding = UDim.new(0, 5), SortOrder = Enum.SortOrder.LayoutOrder, Parent = SideBar })
 
     -- منطقة المحتوى (Content Area)
     local ContentArea = Create("ScrollingFrame", {
-        Size = UDim2.new(1, -32, 1, -180),
-        Position = UDim2.new(0, 16, 0, 110),
+        Size = UDim2.new(1, -160, 1, -45),
+        Position = UDim2.new(0, 160, 0, 45),
         BackgroundTransparency = 1,
         BorderSizePixel = 0,
         ScrollBarThickness = 3,
         ScrollBarImageColor3 = Theme.Accent,
-        ScrollBarImageTransparency = 0.5,
         CanvasSize = UDim2.new(0, 0, 0, 0),
         AutomaticCanvasSize = Enum.AutomaticSize.Y,
-        ZIndex = 2,
         Parent = MainFrame
     })
-    Create("UIListLayout", { Padding = UDim.new(0, 12), SortOrder = Enum.SortOrder.LayoutOrder, Parent = ContentArea })
-
-    -- الشريط السفلي (Bottom Bar)
-    local BottomBar = Create("Frame", {
-        Size = UDim2.new(1, -32, 0, 50),
-        Position = UDim2.new(0, 16, 1, -66),
-        BackgroundTransparency = 1,
-        ZIndex = 2,
-        Parent = MainFrame
-    })
-
-    local ConfirmBtn = Create("TextButton", {
-        Size = UDim2.new(1, 0, 1, 0),
-        BackgroundColor3 = Theme.Accent,
-        Text = "Confirm",
-        Font = Enum.Font.GothamBold,
-        TextColor3 = Theme.Text,
-        TextScaled = true,
-        AutoButtonColor = false,
-        ZIndex = 3,
-        Parent = BottomBar
-    })
-    AddCorner(ConfirmBtn, 8)
-    Create("UITextSizeConstraint", { MinTextSize = 12, MaxTextSize = 16, Parent = ConfirmBtn })
-
-    ConfirmBtn.MouseEnter:Connect(function() Tween(ConfirmBtn, 0.15, { BackgroundColor3 = Color3.fromRGB(90, 175, 255) }) end)
-    ConfirmBtn.MouseLeave:Connect(function() Tween(ConfirmBtn, 0.15, { BackgroundColor3 = Theme.Accent }) end)
-    ConfirmBtn.MouseButton1Click:Connect(function()
-        if options.Callback then task.spawn(options.Callback) end
-    end)
+    Create("UIPadding", { PaddingTop = UDim.new(0, 15), PaddingLeft = UDim.new(0, 15), PaddingRight = UDim.new(0, 15), Parent = ContentArea })
+    Create("UIListLayout", { Padding = UDim.new(0, 15), SortOrder = Enum.SortOrder.LayoutOrder, Parent = ContentArea })
 
     -- نظام السحب
     local dragging, dragInput, mousePos, framePos
@@ -230,30 +160,29 @@ function Library:CreateWindow(options)
 
     local Window = { Tabs = {}, CurrentTab = nil }
 
+    -- دالة إنشاء التبويبات (Tabs)
     function Window:CreateTab(options)
         local tabName = options.Title or "Tab"
         
         local TabBtn = Create("TextButton", {
-            Size = UDim2.new(1, 0, 1, 0), -- سيتم تعديله بواسطة الـ Layout
-            BackgroundColor3 = Theme.CardBg,
+            Size = UDim2.new(1, 0, 0, 35),
+            BackgroundColor3 = Theme.ElementBg,
             BackgroundTransparency = 1,
             Text = tabName,
             Font = Enum.Font.Gotham,
             TextColor3 = Theme.TextMuted,
-            TextScaled = true,
+            TextXAlignment = Enum.TextXAlignment.Left,
             AutoButtonColor = false,
-            ZIndex = 3,
-            Parent = TabBar
+            Parent = SideBar
         })
-        Create("UITextSizeConstraint", { MinTextSize = 10, MaxTextSize = 14, Parent = TabBtn })
-        AddCorner(TabBtn, 6)
+        MakeCorner(TabBtn, 8)
+        Create("UIPadding", { PaddingLeft = UDim.new(0, 10), Parent = TabBtn })
 
         local TabPage = Create("Frame", {
             Size = UDim2.new(1, 0, 0, 0),
             AutomaticSize = Enum.AutomaticSize.Y,
             BackgroundTransparency = 1,
             Visible = false,
-            ZIndex = 2,
             Parent = ContentArea
         })
         Create("UIListLayout", { Padding = UDim.new(0, 12), SortOrder = Enum.SortOrder.LayoutOrder, Parent = TabPage })
@@ -266,7 +195,7 @@ function Library:CreateWindow(options)
                 Tween(t.Button, 0.15, { TextColor3 = Theme.TextMuted, BackgroundTransparency = 1 })
             end
             TabPage.Visible = true
-            Tween(TabBtn, 0.15, { TextColor3 = Theme.Text, BackgroundTransparency = 0.7 })
+            Tween(TabBtn, 0.15, { TextColor3 = Theme.Text, BackgroundTransparency = 0.8 })
             Window.CurrentTab = Tab
         end
 
@@ -274,201 +203,141 @@ function Library:CreateWindow(options)
         table.insert(Window.Tabs, Tab)
         if #Window.Tabs == 1 then SwitchTab() end
 
+        -- دالة إنشاء الأقسام (Sections)
         function Tab:CreateSection(options)
+            local secTitle = options.Title or "Section"
+            
             local SectionFrame = Create("Frame", {
                 Size = UDim2.new(1, 0, 0, 0),
                 AutomaticSize = Enum.AutomaticSize.Y,
-                BackgroundTransparency = 1,
-                ZIndex = 2,
+                BackgroundColor3 = Theme.PanelBg,
                 Parent = TabPage
             })
-            Create("UIListLayout", { Padding = UDim.new(0, 8), SortOrder = Enum.SortOrder.LayoutOrder, Parent = SectionFrame })
+            MakeCorner(SectionFrame, 10)
+            Create("UIPadding", { PaddingTop = UDim.new(0, 12), PaddingBottom = UDim.new(0, 12), PaddingLeft = UDim.new(0, 12), PaddingRight = UDim.new(0, 12), Parent = SectionFrame })
+            Create("UIListLayout", { Padding = UDim.new(0, 10), SortOrder = Enum.SortOrder.LayoutOrder, Parent = SectionFrame })
+
+            if secTitle ~= "" then
+                Create("TextLabel", {
+                    Size = UDim2.new(1, 0, 0, 20),
+                    BackgroundTransparency = 1,
+                    Text = secTitle,
+                    Font = Enum.Font.GothamBold,
+                    TextColor3 = Theme.Text,
+                    TextSize = 14,
+                    TextXAlignment = Enum.TextXAlignment.Left,
+                    Parent = SectionFrame
+                })
+            end
 
             local Section = {}
 
-            -- 1. عنصر البطاقة (Card)
-            function Section:Card(options)
-                local Frame = Create("Frame", {
-                    Size = UDim2.new(1, 0, 0, 64),
-                    BackgroundColor3 = Theme.CardBg,
-                    ZIndex = 3,
+            -- 1. زر (Button)
+            function Section:Button(options)
+                local Btn = Create("TextButton", {
+                    Size = UDim2.new(1, 0, 0, 34),
+                    BackgroundColor3 = Theme.ElementBg,
+                    Text = options.Title or "Button",
+                    Font = Enum.Font.Gotham,
+                    TextColor3 = Theme.Text,
+                    TextSize = 14,
+                    AutoButtonColor = false,
                     Parent = SectionFrame
                 })
-                AddCorner(Frame, 8)
-                Create("UIPadding", { PaddingLeft = UDim.new(0, 12), PaddingRight = UDim.new(0, 12), Parent = Frame })
+                MakeCorner(Btn, 8)
+                MakeStroke(Btn, 0.9)
 
-                local Icon = Create("ImageLabel", {
-                    Size = UDim2.new(0, 24, 0, 24),
-                    Position = UDim2.new(0, 0, 0.5, -12),
-                    BackgroundTransparency = 1,
-                    Image = options.Icon or "",
-                    ImageColor3 = Theme.TextMuted,
-                    ZIndex = 4,
-                    Parent = Frame
-                })
-
-                local TitleLbl = Create("TextLabel", {
-                    Size = UDim2.new(1, -36, 0, 20),
-                    Position = UDim2.new(0, 36, 0, 12),
-                    BackgroundTransparency = 1,
-                    Text = options.Title or "Title",
-                    Font = Enum.Font.GothamMedium,
-                    TextColor3 = Theme.Text,
-                    TextScaled = true,
-                    TextXAlignment = Enum.TextXAlignment.Left,
-                    ZIndex = 4,
-                    Parent = Frame
-                })
-                Create("UITextSizeConstraint", { MinTextSize = 12, MaxTextSize = 15, Parent = TitleLbl })
-
-                local DescLbl = Create("TextLabel", {
-                    Size = UDim2.new(1, -36, 0, 16),
-                    Position = UDim2.new(0, 36, 0, 34),
-                    BackgroundTransparency = 1,
-                    Text = options.Desc or "Description",
-                    Font = Enum.Font.Gotham,
-                    TextColor3 = Theme.TextMuted,
-                    TextScaled = true,
-                    TextXAlignment = Enum.TextXAlignment.Left,
-                    ZIndex = 4,
-                    Parent = Frame
-                })
-                Create("UITextSizeConstraint", { MinTextSize = 10, MaxTextSize = 13, Parent = DescLbl })
-
-                local Stroke = AddStroke(Frame, Theme.Stroke, 1, 1) -- مخفي افتراضياً
-                local Btn = Create("TextButton", { Size = UDim2.new(1, 0, 1, 0), BackgroundTransparency = 1, Text = "", ZIndex = 5, Parent = Frame })
-
-                Btn.MouseEnter:Connect(function()
-                    Tween(Frame, 0.15, { BackgroundColor3 = Color3.fromRGB(32, 32, 38) })
-                    Tween(Stroke, 0.15, { Transparency = 0.7 })
-                end)
-                Btn.MouseLeave:Connect(function()
-                    Tween(Frame, 0.15, { BackgroundColor3 = Theme.CardBg })
-                    Tween(Stroke, 0.15, { Transparency = 1 })
-                end)
+                Btn.MouseEnter:Connect(function() Tween(Btn, 0.1, { BackgroundColor3 = Color3.fromRGB(45, 45, 50) }) end)
+                Btn.MouseLeave:Connect(function() Tween(Btn, 0.1, { BackgroundColor3 = Theme.ElementBg }) end)
                 Btn.MouseButton1Click:Connect(function()
                     if options.Callback then task.spawn(options.Callback) end
                 end)
             end
 
-            -- 2. عنصر التفعيل (Toggle)
+            -- 2. مفتاح تفعيل (Toggle)
             function Section:Toggle(options)
                 local Frame = Create("Frame", {
-                    Size = UDim2.new(1, 0, 0, 44),
-                    BackgroundColor3 = Theme.CardBg,
-                    ZIndex = 3,
+                    Size = UDim2.new(1, 0, 0, 34),
+                    BackgroundColor3 = Theme.ElementBg,
                     Parent = SectionFrame
                 })
-                AddCorner(Frame, 8)
-                Create("UIPadding", { PaddingLeft = UDim.new(0, 12), PaddingRight = UDim.new(0, 12), Parent = Frame })
+                MakeCorner(Frame, 8)
 
-                local TitleLbl = Create("TextLabel", {
-                    Size = UDim2.new(1, -60, 1, 0),
-                    BackgroundTransparency = 1,
-                    Text = options.Title or "Toggle",
-                    Font = Enum.Font.Gotham,
-                    TextColor3 = Theme.Text,
-                    TextScaled = true,
-                    TextXAlignment = Enum.TextXAlignment.Left,
-                    ZIndex = 4,
-                    Parent = Frame
+                Create("TextLabel", {
+                    Size = UDim2.new(1, -60, 1, 0), Position = UDim2.new(0, 12, 0, 0),
+                    BackgroundTransparency = 1, Text = options.Title or "Toggle",
+                    Font = Enum.Font.Gotham, TextColor3 = Theme.Text, TextSize = 13,
+                    TextXAlignment = Enum.TextXAlignment.Left, Parent = Frame
                 })
-                Create("UITextSizeConstraint", { MinTextSize = 12, MaxTextSize = 14, Parent = TitleLbl })
 
                 local active = options.Value or false
                 local Switch = Create("Frame", {
-                    Size = UDim2.new(0, 36, 0, 20),
-                    Position = UDim2.new(1, -36, 0.5, -10),
-                    BackgroundColor3 = active and Theme.Accent or Color3.fromRGB(50, 50, 60),
-                    ZIndex = 4,
-                    Parent = Frame
+                    Size = UDim2.new(0, 40, 0, 20), Position = UDim2.new(1, -52, 0.5, -10),
+                    BackgroundColor3 = active and Theme.Accent or Theme.ToggleOff, Parent = Frame
                 })
-                AddCorner(Switch, 10)
+                MakeCorner(Switch, 10)
 
                 local Knob = Create("Frame", {
                     Size = UDim2.new(0, 16, 0, 16),
                     Position = active and UDim2.new(1, -18, 0.5, -8) or UDim2.new(0, 2, 0.5, -8),
-                    BackgroundColor3 = Theme.Text,
-                    ZIndex = 5,
-                    Parent = Switch
+                    BackgroundColor3 = Theme.Text, Parent = Switch
                 })
-                AddCorner(Knob, 10)
+                MakeCorner(Knob, 10)
 
-                local Btn = Create("TextButton", { Size = UDim2.new(1, 0, 1, 0), BackgroundTransparency = 1, Text = "", ZIndex = 6, Parent = Frame })
+                local Btn = Create("TextButton", { Size = UDim2.new(1, 0, 1, 0), BackgroundTransparency = 1, Text = "", Parent = Frame })
                 Btn.MouseButton1Click:Connect(function()
                     active = not active
                     Tween(Knob, 0.15, { Position = active and UDim2.new(1, -18, 0.5, -8) or UDim2.new(0, 2, 0.5, -8) })
-                    Tween(Switch, 0.15, { BackgroundColor3 = active and Theme.Accent or Color3.fromRGB(50, 50, 60) })
+                    Tween(Switch, 0.15, { BackgroundColor3 = active and Theme.Accent or Theme.ToggleOff })
                     if options.Callback then task.spawn(options.Callback, active) end
                 end)
             end
 
-            -- 3. عنصر السلايدر (Slider)
+            -- 3. شريط تمرير (Slider)
             function Section:Slider(options)
                 local Frame = Create("Frame", {
-                    Size = UDim2.new(1, 0, 0, 54),
-                    BackgroundColor3 = Theme.CardBg,
-                    ZIndex = 3,
+                    Size = UDim2.new(1, 0, 0, 45),
+                    BackgroundColor3 = Theme.ElementBg,
                     Parent = SectionFrame
                 })
-                AddCorner(Frame, 8)
+                MakeCorner(Frame, 8)
                 Create("UIPadding", { PaddingTop = UDim.new(0, 8), PaddingBottom = UDim.new(0, 8), PaddingLeft = UDim.new(0, 12), PaddingRight = UDim.new(0, 12), Parent = Frame })
 
                 local min, max = options.Min or 0, options.Max or 100
                 local val = options.Default or min
 
-                local TitleLbl = Create("TextLabel", {
-                    Size = UDim2.new(1, -40, 0, 16),
-                    BackgroundTransparency = 1,
-                    Text = options.Title or "Slider",
-                    Font = Enum.Font.Gotham,
-                    TextColor3 = Theme.Text,
-                    TextScaled = true,
-                    TextXAlignment = Enum.TextXAlignment.Left,
-                    ZIndex = 4,
-                    Parent = Frame
+                Create("TextLabel", {
+                    Size = UDim2.new(1, -40, 0, 14), BackgroundTransparency = 1,
+                    Text = options.Title or "Slider", Font = Enum.Font.Gotham,
+                    TextColor3 = Theme.Text, TextSize = 13, TextXAlignment = Enum.TextXAlignment.Left, Parent = Frame
                 })
-                Create("UITextSizeConstraint", { MinTextSize = 12, MaxTextSize = 14, Parent = TitleLbl })
 
-                local ValLbl = Create("TextLabel", {
-                    Size = UDim2.new(0, 40, 0, 16),
-                    Position = UDim2.new(1, -40, 0, 0),
-                    BackgroundTransparency = 1,
-                    Text = tostring(val),
-                    Font = Enum.Font.GothamBold,
-                    TextColor3 = Theme.Accent,
-                    TextScaled = true,
-                    TextXAlignment = Enum.TextXAlignment.Right,
-                    ZIndex = 4,
-                    Parent = Frame
+                local ValLabel = Create("TextLabel", {
+                    Size = UDim2.new(0, 40, 0, 14), Position = UDim2.new(1, -40, 0, 0),
+                    BackgroundTransparency = 1, Text = tostring(val), Font = Enum.Font.GothamBold,
+                    TextColor3 = Theme.Accent, TextSize = 13, TextXAlignment = Enum.TextXAlignment.Right, Parent = Frame
                 })
-                Create("UITextSizeConstraint", { MinTextSize = 12, MaxTextSize = 14, Parent = ValLbl })
 
                 local Track = Create("Frame", {
-                    Size = UDim2.new(1, 0, 0, 6),
-                    Position = UDim2.new(0, 0, 1, -6),
-                    BackgroundColor3 = Color3.fromRGB(50, 50, 60),
-                    ZIndex = 4,
-                    Parent = Frame
+                    Size = UDim2.new(1, 0, 0, 6), Position = UDim2.new(0, 0, 1, -6),
+                    BackgroundColor3 = Theme.ToggleOff, Parent = Frame
                 })
-                AddCorner(Track, 3)
+                MakeCorner(Track, 3)
 
                 local Fill = Create("Frame", {
                     Size = UDim2.new((val - min) / (max - min), 0, 1, 0),
-                    BackgroundColor3 = Theme.Accent,
-                    ZIndex = 5,
-                    Parent = Track
+                    BackgroundColor3 = Theme.Accent, Parent = Track
                 })
-                AddCorner(Fill, 3)
+                MakeCorner(Fill, 3)
 
-                local Btn = Create("TextButton", { Size = UDim2.new(1, 0, 1, 0), BackgroundTransparency = 1, Text = "", ZIndex = 6, Parent = Frame })
+                local Btn = Create("TextButton", { Size = UDim2.new(1, 0, 1, 0), BackgroundTransparency = 1, Text = "", Parent = Frame })
                 local isDragging = false
 
                 local function UpdateSlider(input)
                     local pos = math.clamp((input.Position.X - Track.AbsolutePosition.X) / Track.AbsoluteSize.X, 0, 1)
                     val = math.floor(min + (max - min) * pos)
                     Fill.Size = UDim2.new(pos, 0, 1, 0)
-                    ValLbl.Text = tostring(val)
+                    ValLabel.Text = tostring(val)
                     if options.Callback then task.spawn(options.Callback, val) end
                 end
 
