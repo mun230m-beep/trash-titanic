@@ -1,5 +1,5 @@
 --[[
-	VeniceUI v1.1 — single-file Roblox UI library
+	VeniceUI v1.2 — single-file Roblox UI library
 	Dark / soft / mobile-first / draggable. No assets, no loadstring, no external libs.
 	Every callback is pcall-protected. Destroy() severs every connection and deletes every instance.
 ]]
@@ -42,8 +42,8 @@ local F_REG = Enum.Font.Gotham
 local F_MED = Enum.Font.GothamMedium
 local F_BOLD = Enum.Font.GothamBold
 
-local BASE_MOBILE  = Vector2.new(380, 610)
-local BASE_DESKTOP = Vector2.new(780, 520)
+local BASE_MOBILE  = Vector2.new(380, 580)
+local BASE_DESKTOP = Vector2.new(720, 480)
 local PAD = 16
 local HIT = 44
 
@@ -232,14 +232,13 @@ function Lib.new(cfg)
 	}, holder)
 	corner(shadow, 18)
 
-	local win = new("CanvasGroup", {
+	local win = new("Frame", {
 		Name = "Window",
 		Size = UDim2.fromScale(1, 1),
 		BackgroundColor3 = C.Background,
 		BackgroundTransparency = 0,
 		BorderSizePixel = 0,
 		ClipsDescendants = true,
-		GroupTransparency = 0,
 		ZIndex = 1,
 	}, holder)
 	corner(win, 18)
@@ -411,16 +410,18 @@ function Lib.new(cfg)
 	-- ============================================================
 	local lastInput = Enum.UserInputType.MouseMovement
 
-	local function isMobile()
-		return lastInput == Enum.UserInputType.Touch
-	end
-
 	local function viewport()
 		local vp = gui.AbsoluteSize
 		if vp.X <= 0 or vp.Y <= 0 then
 			vp = workspace.CurrentCamera and workspace.CurrentCamera.ViewportSize or Vector2.new(1280, 720)
 		end
 		return vp
+	end
+
+	local function isMobile()
+		if lastInput == Enum.UserInputType.Touch then return true end
+		if UserInputService.TouchEnabled and not UserInputService.MouseEnabled then return true end
+		return viewport().X < 900
 	end
 
 	local function clampCenter(cx, cy)
@@ -442,11 +443,18 @@ function Lib.new(cfg)
 		baseSize = mobile and BASE_MOBILE or BASE_DESKTOP
 		holder.Size = UDim2.fromOffset(baseSize.X, isMinimized and 52 or baseSize.Y)
 		local vp = viewport()
-		local s = math.min(vp.X * 0.94 / baseSize.X, vp.Y * 0.90 / baseSize.Y)
-		baseScale = math.clamp(s, mobile and 0.70 or 0.60, 1.35)
+
+		local fitX = vp.X * 0.94 / baseSize.X
+		local fitY = vp.Y * 0.90 / baseSize.Y
+		local s = math.min(fitX, fitY)
+		s = math.clamp(s, 0.55, 1)
+		s = math.min(s, fitX, fitY)
+		baseScale = s
+
 		if not isOpen then
 			scale.Scale = baseScale
 		end
+
 		local hw = baseSize.X * baseScale * 0.5
 		local hh = baseSize.Y * baseScale * 0.5
 		if hw * 2 > vp.X or hh * 2 > vp.Y then
@@ -455,6 +463,7 @@ function Lib.new(cfg)
 			local cx, cy = clampCenter(holder.Position.X.Offset, holder.Position.Y.Offset)
 			holder.Position = UDim2.fromOffset(cx, cy)
 		end
+
 		local fx = math.clamp(floatBtn.Position.X.Offset, 28, math.max(vp.X - 28, 28))
 		local fy = math.clamp(floatBtn.Position.Y.Offset, 28, math.max(vp.Y - 28, 28))
 		floatBtn.Position = UDim2.fromOffset(fx, fy)
@@ -532,28 +541,32 @@ function Lib.new(cfg)
 			openedOnce = true
 			recenter()
 			applyLayout()
+			if #tabs == 0 then
+				obj:Tab({ Title = "Main" })
+			end
 			if pendingLoad then
 				pendingLoad = false
 				task.defer(function() if not destroyed then obj:Load() end end)
 			end
 		end
 		scale.Scale = baseScale * 0.94
-		win.GroupTransparency = 1
+		win.BackgroundTransparency = 1
 		tween(scale, DUR.open, { Scale = baseScale })
-		tween(win, DUR.open, { GroupTransparency = 0 })
+		tween(win, DUR.open, { BackgroundTransparency = 0 })
 		tween(floatBtn, DUR.hover, { BackgroundTransparency = 1 })
 	end
 
 	local function close()
 		if destroyed or not isOpen then return end
 		isOpen = false
-		tween(win, DUR.close, { GroupTransparency = 1 }, Enum.EasingStyle.Cubic)
+		tween(win, DUR.close, { BackgroundTransparency = 1 }, Enum.EasingStyle.Cubic)
 		tween(scale, DUR.close, { Scale = baseScale * 0.94 }, Enum.EasingStyle.Cubic)
 		tween(floatBtn, DUR.hover, { BackgroundTransparency = 0 }, Enum.EasingStyle.Cubic)
 		task.delay(DUR.close + 0.02, function()
 			if not isOpen and not destroyed then
 				holder.Visible = false
 				scale.Scale = baseScale
+				win.BackgroundTransparency = 0
 			end
 		end)
 	end
@@ -1284,13 +1297,12 @@ function Lib.new(cfg)
 		if type(o) == "string" then o = { Text = o } end
 
 		notifyIndex = notifyIndex + 1
-		local toast = new("CanvasGroup", {
+		local toast = new("Frame", {
 			Size = UDim2.new(1, 0, 0, 0),
 			AutomaticSize = Enum.AutomaticSize.Y,
 			BackgroundColor3 = C.Surface,
-			BackgroundTransparency = 0,
+			BackgroundTransparency = 1,
 			BorderSizePixel = 0,
-			GroupTransparency = 1,
 			LayoutOrder = -notifyIndex,
 			ZIndex = 30,
 		}, notifyLayer)
@@ -1318,11 +1330,11 @@ function Lib.new(cfg)
 
 		local us = new("UIScale", { Scale = 0.94 }, toast)
 		tween(us, DUR.open, { Scale = 1 })
-		tween(toast, DUR.open, { GroupTransparency = 0 })
+		tween(toast, DUR.open, { BackgroundTransparency = 0 })
 
 		task.delay(o.Duration or 4, function()
 			if destroyed or not toast.Parent then return end
-			tween(toast, DUR.close, { GroupTransparency = 1 }, Enum.EasingStyle.Cubic)
+			tween(toast, DUR.close, { BackgroundTransparency = 1 }, Enum.EasingStyle.Cubic)
 			tween(us, DUR.close, { Scale = 0.94 }, Enum.EasingStyle.Cubic)
 			task.delay(DUR.close + 0.02, function()
 				if toast.Parent then toast:Destroy() end
