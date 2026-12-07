@@ -1,5 +1,5 @@
 --[[
-    MainUI — Premium Dark Roblox UI Library · Refined Edition
+    MainUI — Wind-inspired Soft Black Roblox UI Library
     Single-file Luau library intended to be hosted as a raw GitHub file.
 
     LOAD:
@@ -35,7 +35,7 @@ local Workspace = game:GetService("Workspace")
 assert(RunService:IsClient(), "MainUI must run on the Roblox client.")
 
 local LocalPlayer = Players.LocalPlayer
-local Library = { Version = "2.1.0" }
+local Library = { Version = "2.2.0" }
 local WindowMethods = {}
 WindowMethods.__index = WindowMethods
 local TabMethods = {}
@@ -44,15 +44,15 @@ local SectionMethods = {}
 SectionMethods.__index = SectionMethods
 
 Library.Theme = {
-    Background = Color3.fromRGB(10, 10, 12),
-    Surface = Color3.fromRGB(16, 16, 19),
-    Component = Color3.fromRGB(22, 22, 26),
-    Hover = Color3.fromRGB(31, 31, 36),
-    Border = Color3.fromRGB(39, 39, 45),
-    Text = Color3.fromRGB(244, 244, 245),
-    SecondaryText = Color3.fromRGB(151, 151, 160),
-    MutedText = Color3.fromRGB(112, 112, 122),
-    Selected = Color3.fromRGB(37, 37, 43),
+    Background = Color3.fromRGB(11, 11, 13),       -- #0B0B0D
+    Surface = Color3.fromRGB(17, 17, 20),          -- #111114
+    Component = Color3.fromRGB(23, 23, 27),        -- #17171B
+    Hover = Color3.fromRGB(32, 32, 37),             -- #202025
+    Border = Color3.fromRGB(41, 41, 47),            -- #29292F
+    Text = Color3.fromRGB(244, 244, 245),           -- #F4F4F5
+    SecondaryText = Color3.fromRGB(146, 146, 155), -- #92929B
+    MutedText = Color3.fromRGB(105, 105, 114),
+    Selected = Color3.fromRGB(34, 34, 39),
     White = Color3.fromRGB(255, 255, 255),
 }
 
@@ -178,8 +178,8 @@ local function buttonBase(parent, text, size, background)
         TextSize = 12,
         TextWrapped = false,
     }, parent)
-    corner(button, 10)
-    stroke(button, THEME.Border, 0.32, 1)
+    corner(button, 9)
+    stroke(button, THEME.Border, 0.28, 1)
     return button
 end
 
@@ -263,7 +263,7 @@ function WindowMethods:_buildWindow()
         BorderSizePixel = 0,
         ZIndex = 1,
     }, root)
-    corner(shadow, 22)
+    corner(shadow, 20)
     self.Shadow = shadow
 
     local frame = create("Frame", {
@@ -277,8 +277,8 @@ function WindowMethods:_buildWindow()
         ClipsDescendants = true,
         ZIndex = 2,
     }, root)
-    corner(frame, 22)
-    local frameStroke = stroke(frame, THEME.Border, 0.08, 1)
+    corner(frame, 20)
+    local frameStroke = stroke(frame, THEME.Border, 0.12, 1)
     if self.Config.HasOutline == false then
         frameStroke.Transparency = 1
     end
@@ -291,7 +291,7 @@ function WindowMethods:_buildWindow()
         Name = "Header",
         BackgroundColor3 = THEME.Background,
         BorderSizePixel = 0,
-        Size = UDim2.new(1, 0, 0, 58),
+        Size = UDim2.new(1, 0, 0, 60),
         ZIndex = 4,
     }, frame)
     self.Header = header
@@ -313,8 +313,8 @@ function WindowMethods:_buildWindow()
 
     local titleLabel = label(header, self.Config.Title or "NOVA UI", 14, THEME.Text, Enum.Font.GothamSemibold, 20)
     titleLabel.Name = "WindowTitle"
-    titleLabel.Position = UDim2.fromOffset(52, 9)
-    titleLabel.Size = UDim2.new(1, -150, 0, 20)
+    titleLabel.Position = UDim2.fromOffset(54, 8)
+    titleLabel.Size = UDim2.new(1, -150, 0, 21)
     self.TitleLabel = titleLabel
 
     local subtitleText = self.Config.Subtitle
@@ -323,9 +323,36 @@ function WindowMethods:_buildWindow()
     end
     local subtitleLabel = label(header, subtitleText or "Premium Interface Framework", 10, THEME.MutedText, Enum.Font.Gotham, 16)
     subtitleLabel.Name = "WindowSubtitle"
-    subtitleLabel.Position = UDim2.fromOffset(52, 30)
+    subtitleLabel.Position = UDim2.fromOffset(54, 31)
     subtitleLabel.Size = UDim2.new(1, -150, 0, 16)
     self.SubtitleLabel = subtitleLabel
+
+    local headerStatus = create("Frame", {
+        Name = "HeaderStatus",
+        AnchorPoint = Vector2.new(1, 0.5),
+        Position = UDim2.new(1, -112, 0, 30),
+        Size = UDim2.fromOffset(62, 22),
+        BackgroundColor3 = THEME.Surface,
+        BorderSizePixel = 0,
+        ZIndex = 7,
+    }, header)
+    corner(headerStatus, 8)
+    stroke(headerStatus, THEME.Border, 0.32, 1)
+    local statusDot = create("Frame", {
+        Name = "StatusDot",
+        AnchorPoint = Vector2.new(0, 0.5),
+        Position = UDim2.new(0, 8, 0.5, 0),
+        Size = UDim2.fromOffset(5, 5),
+        BackgroundColor3 = THEME.SecondaryText,
+        BorderSizePixel = 0,
+        ZIndex = 8,
+    }, headerStatus)
+    corner(statusDot, 5)
+    local statusText = label(headerStatus, "READY", 8, THEME.SecondaryText, Enum.Font.GothamSemibold, 18)
+    statusText.Position = UDim2.fromOffset(18, 2)
+    statusText.Size = UDim2.new(1, -22, 1, -4)
+    statusText.ZIndex = 8
+    self.HeaderStatus = headerStatus
 
     local dragHandle = create("TextButton", {
         Name = "DragHandle",
@@ -368,8 +395,8 @@ function WindowMethods:_buildWindow()
         Name = "Body",
         BackgroundTransparency = 1,
         BorderSizePixel = 0,
-        Position = UDim2.fromOffset(0, 58),
-        Size = UDim2.new(1, 0, 1, -58),
+        Position = UDim2.fromOffset(0, 60),
+        Size = UDim2.new(1, 0, 1, -60),
         ZIndex = 3,
     }, frame)
     self.Body = body
@@ -382,16 +409,22 @@ function WindowMethods:_buildWindow()
         ZIndex = 3,
     }, body)
     self.Sidebar = sidebar
-    padding(sidebar, 12, 12, 16, 14)
+    padding(sidebar, 12, 12, 17, 13)
     local sidebarEdge = create("Frame", { Name = "Edge", BackgroundColor3 = THEME.Border, BackgroundTransparency = 0.42, BorderSizePixel = 0, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, 0, 0, 0), Size = UDim2.new(0, 1, 1, 0), ZIndex = 4 }, sidebar)
 
     local sideLayout = create("UIListLayout", {
         SortOrder = Enum.SortOrder.LayoutOrder,
-        Padding = UDim.new(0, 8),
+        Padding = UDim.new(0, 7),
     }, sidebar)
     self.SidebarLayout = sideLayout
 
-    local sidebarFooter = label(sidebar, "DESIGNED FOR ROBLOX", 9, THEME.MutedText, Enum.Font.GothamMedium, 16)
+    local sidebarCaption = label(sidebar, "NAVIGATION", 9, THEME.MutedText, Enum.Font.GothamSemibold, 16)
+    sidebarCaption.Name = "NavigationCaption"
+    sidebarCaption.LayoutOrder = 0
+    sidebarCaption.TextXAlignment = Enum.TextXAlignment.Left
+    padding(sidebarCaption, 2, 0, 0, 0)
+
+    local sidebarFooter = label(sidebar, "MAINUI  ·  V2.2", 9, THEME.MutedText, Enum.Font.GothamMedium, 16)
     sidebarFooter.Name = "Footer"
     sidebarFooter.LayoutOrder = 9999
     sidebarFooter.TextXAlignment = Enum.TextXAlignment.Center
@@ -530,7 +563,7 @@ function WindowMethods:_refreshLayout(instant)
     self._targetScale = scale
 
     local targetW, targetH
-    local preferredSize = self.Config.Size or UDim2.fromOffset(760, 560)
+    local preferredSize = self.Config.Size or UDim2.fromOffset(780, 590)
     local preferredW = (typeof(preferredSize) == "UDim2" and preferredSize.X.Offset > 0) and preferredSize.X.Offset or nil
     local preferredH = (typeof(preferredSize) == "UDim2" and preferredSize.Y.Offset > 0) and preferredSize.Y.Offset or nil
     if mobile then
@@ -549,7 +582,7 @@ function WindowMethods:_refreshLayout(instant)
     local actualW = targetW / scale
     local actualH = targetH / scale
     self._expandedSize = UDim2.fromOffset(actualW, actualH)
-    local displayedH = self._minimized and 58 or actualH
+    local displayedH = self._minimized and 60 or actualH
 
     local currentPos = self.Frame.Position
     local x, y
@@ -561,7 +594,7 @@ function WindowMethods:_refreshLayout(instant)
         y = (areaH - displayedH * scale) / 2
     end
 
-    local targetSize = UDim2.fromOffset(actualW, self._minimized and 58 or actualH)
+    local targetSize = UDim2.fromOffset(actualW, self._minimized and 60 or actualH)
     local targetPosition = UDim2.fromOffset(x, y)
     if instant then
         self.Frame.Size = targetSize
@@ -584,7 +617,7 @@ function WindowMethods:_refreshLayout(instant)
 
     local configuredSideWidth = tonumber(self.Config.SideBarWidth) or 176
     local sideW = mobile and 0 or (tablet and math.min(145, configuredSideWidth) or configuredSideWidth)
-    local bottomH = mobile and 54 or 0
+    local bottomH = mobile and 56 or 0
     self.Sidebar.Visible = not mobile
     self.MobileNav.Visible = mobile
     self.Sidebar.Size = UDim2.new(0, sideW, 1, 0)
@@ -593,8 +626,9 @@ function WindowMethods:_refreshLayout(instant)
     self.MobileNav.Position = UDim2.new(0, 0, 1, -bottomH)
     self.MobileNav.Size = UDim2.new(1, 0, 0, bottomH)
 
-    self.TitleLabel.Size = UDim2.new(1, mobile and -150 or -150, 0, 20)
+    self.TitleLabel.Size = UDim2.new(1, (mobile or tablet) and -150 or -230, 0, 21)
     self.SubtitleLabel.Visible = not mobile
+    self.HeaderStatus.Visible = not mobile and not tablet
     self.MinimizeButton.Size = UDim2.fromOffset(mobile and 28 or 30, mobile and 28 or 30)
     self.CloseButton.Size = UDim2.fromOffset(mobile and 28 or 30, mobile and 28 or 30)
     self.MinimizeButton.Position = UDim2.new(1, mobile and -70 or -75, 0, mobile and 15 or 14)
@@ -603,7 +637,7 @@ function WindowMethods:_refreshLayout(instant)
     self.ToastHolder.Position = UDim2.new(1, -12, 0, 12)
 
     for _, tab in ipairs(self.Tabs) do
-        tab.NavButton.Size = mobile and UDim2.fromOffset(116, 36) or UDim2.new(1, 0, 0, 38)
+        tab.NavButton.Size = mobile and UDim2.fromOffset(116, 38) or UDim2.new(1, 0, 0, 39)
         tab.NavButton.TextSize = mobile and 11 or (tablet and 11 or 12)
         tab.PageHeader.Position = UDim2.fromOffset(mobile and 16 or 24, mobile and 15 or 20)
         tab.PageHeader.Size = UDim2.new(1, mobile and -32 or -48, 0, 56)
@@ -632,13 +666,13 @@ function WindowMethods:SetMinimized(minimized)
     local goalSize
     if minimized then
         self.Body.Visible = false
-        goalSize = UDim2.fromOffset(self._expandedSize.X.Offset, 58)
+        goalSize = UDim2.fromOffset(self._expandedSize.X.Offset, 60)
     else
         self.Body.Visible = true
         goalSize = self._expandedSize
     end
     self:_tween(self.Frame, TWEEN_MEDIUM, { Size = goalSize })
-    local displayedHeight = (minimized and 58 or self._expandedSize.Y.Offset) * scale
+    local displayedHeight = (minimized and 60 or self._expandedSize.Y.Offset) * scale
     self:_tween(self.Shadow, TWEEN_MEDIUM, {
         Size = UDim2.fromOffset(self.Frame.AbsoluteSize.X, displayedHeight),
         Position = UDim2.fromOffset(self.Frame.Position.X.Offset + self.Frame.AbsoluteSize.X / 2,
@@ -694,7 +728,10 @@ function WindowMethods:SelectTab(tabOrName)
         tab.MobileButton.BackgroundColor3 = active and THEME.Selected or THEME.Surface
         tab.MobileButton.TextColor3 = active and THEME.Text or THEME.SecondaryText
         if tab.NavStroke then
-            tab.NavStroke.Transparency = active and 0.08 or 1
+            tab.NavStroke.Transparency = active and 0.12 or 1
+        end
+        if tab.NavIndicator then
+            self:_tween(tab.NavIndicator, TWEEN_FAST, { BackgroundTransparency = active and 0 or 1 })
         end
         if tab.MobileStroke then
             tab.MobileStroke.Transparency = active and 0.08 or 1
@@ -724,8 +761,20 @@ function WindowMethods:CreateTab(options)
     corner(navButton, 10)
     padding(navButton, 13, 8, 0, 0)
     local navStroke = stroke(navButton, THEME.White, 1, 1)
+    local navIndicator = create("Frame", {
+        Name = "ActiveIndicator",
+        AnchorPoint = Vector2.new(0, 0.5),
+        Position = UDim2.new(0, 4, 0.5, 0),
+        Size = UDim2.fromOffset(3, 20),
+        BackgroundColor3 = THEME.White,
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        ZIndex = 7,
+    }, navButton)
+    corner(navIndicator, 3)
     tab.NavButton = navButton
     tab.NavStroke = navStroke
+    tab.NavIndicator = navIndicator
 
     local mobileButton = buttonBase(self.MobileNav, (resolvedIcon ~= "" and (resolvedIcon .. "  ") or "") .. tabName,
         UDim2.fromOffset(116, 38), THEME.Surface)
@@ -836,16 +885,16 @@ function TabMethods:_makeCard(name, description, searchable)
         ClipsDescendants = false,
         LayoutOrder = order,
     }, self.Scroll)
-    corner(card, 14)
-    stroke(card, THEME.Border, 0.38, 1)
-    padding(card, 16, 16, 14, 14)
+    corner(card, 13)
+    stroke(card, THEME.Border, 0.30, 1)
+    padding(card, 15, 15, 13, 13)
     create("UIListLayout", {
         SortOrder = Enum.SortOrder.LayoutOrder,
         Padding = UDim.new(0, 8),
     }, card)
 
     if name and name ~= "" then
-        local title = label(card, tostring(name), 13, THEME.Text, Enum.Font.GothamSemibold, 20)
+        local title = label(card, tostring(name), 13, THEME.Text, Enum.Font.GothamSemibold, 21)
         title.Name = "ComponentTitle"
         title.LayoutOrder = 1
     end
@@ -1423,11 +1472,13 @@ function TabMethods:CreateProgressBar(options)
         Size = UDim2.new(progress / 100, 0, 1, 0),
     }, track)
     corner(fill, 10)
-    local function setProgress(value)
+    local function setProgress(value, fireCallback)
         progress = clamp(tonumber(value) or 0, 0, 100)
         valueLabel.Text = tostring(math.floor(progress + 0.5)) .. "%"
         self.Window:_tween(fill, TWEEN_MEDIUM, { Size = UDim2.new(progress / 100, 0, 1, 0) })
-        self.Window:_safeCallback(options.Callback, progress)
+        if fireCallback ~= false then
+            self.Window:_safeCallback(options.Callback, progress)
+        end
     end
     return { SetProgress = setProgress, SetValue = setProgress, GetValue = function() return progress end, Instance = track }
 end
@@ -1859,6 +1910,10 @@ end
 
 function Library:GetVersion()
     return self.Version
+end
+
+function Library:GetTheme()
+    return table.clone(self.Theme)
 end
 
 return Library
