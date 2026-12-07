@@ -1,6 +1,7 @@
 --[[
-	VeniceUI v1.2 — single-file Roblox UI library
+	VeniceUI v1.3 — single-file Roblox UI library
 	Dark / soft / mobile-first / draggable. No assets, no loadstring, no external libs.
+	Deterministic layout (no AutomaticSize / AutomaticCanvasSize).
 	Every callback is pcall-protected. Destroy() severs every connection and deletes every instance.
 ]]
 
@@ -14,9 +15,6 @@ local Lighting = game:GetService("Lighting")
 
 local LocalPlayer = Players.LocalPlayer
 
--- ============================================================
--- WIPE PREVIOUS BUILD
--- ============================================================
 if _G.VeniceUI then
 	pcall(function() _G.VeniceUI:Destroy() end)
 	_G.VeniceUI = nil
@@ -46,6 +44,7 @@ local BASE_MOBILE  = Vector2.new(380, 580)
 local BASE_DESKTOP = Vector2.new(720, 480)
 local PAD = 16
 local HIT = 44
+local HEADER_H = 56
 
 local TEXTS = {
 	Minimize = "–",
@@ -59,7 +58,7 @@ local TEXTS = {
 }
 
 -- ============================================================
--- LOW LEVEL HELPERS
+-- HELPERS
 -- ============================================================
 local function new(class, props, parent)
 	local inst = Instance.new(class)
@@ -162,7 +161,6 @@ function Lib.new(cfg)
 	}
 	local T = setmetatable(cfg.Texts or {}, { __index = function(_, k) return TEXTS[k] end })
 
-	-- ---------- state ----------
 	local conns = {}
 	local destroyed = false
 	local flags = {}
@@ -190,7 +188,36 @@ function Lib.new(cfg)
 		inst[prop] = config.Accent
 	end
 
-	-- ---------- screen gui ----------
+	-- ---------- deterministic height ----------
+	local function trackHeight(container, layoutObj, extra, onChange)
+		local function update()
+			local h = layoutObj.AbsoluteContentSize.Y + (extra or 0)
+			if math.abs(container.Size.Y.Offset - h) > 0.5 then
+				container.Size = UDim2.new(container.Size.X.Scale, container.Size.X.Offset, 0, h)
+				if onChange then onChange(h) end
+			end
+		end
+		track(layoutObj:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(update))
+		task.defer(update)
+		update()
+	end
+
+	local function autoText(t, text, size, font)
+		t.Text = text
+		local function measure()
+			local w = t.AbsoluteSize.X
+			if w < 40 then w = 220 end
+			local h = TextService:GetTextSize(text, size, font, Vector2.new(w, 2000)).Y
+			if math.abs(t.Size.Y.Offset - h) > 0.5 then
+				t.Size = UDim2.new(1, 0, 0, h)
+			end
+		end
+		track(t:GetPropertyChangedSignal("AbsoluteSize"):Connect(measure))
+		task.defer(measure)
+		measure()
+	end
+
+	-- ---------- gui ----------
 	local gui = new("ScreenGui", {
 		Name = config.Name,
 		ResetOnSpawn = false,
@@ -208,7 +235,6 @@ function Lib.new(cfg)
 		blur = new("BlurEffect", { Size = 12 }, Lighting)
 	end
 
-	-- ---------- holder / window ----------
 	local holder = new("Frame", {
 		Name = "Holder",
 		AnchorPoint = Vector2.new(0.5, 0.5),
@@ -247,18 +273,30 @@ function Lib.new(cfg)
 	-- ---------- header ----------
 	local header = new("Frame", {
 		Name = "Header",
-		Size = UDim2.new(1, 0, 0, 52),
+		Size = UDim2.new(1, 0, 0, HEADER_H),
 		BackgroundTransparency = 1,
+		Active = true,
 		ZIndex = 3,
 	}, win)
-
 	padding(header, 0, PAD, 0, PAD)
+
+	local grab = new("Frame", {
+		Name = "Grab",
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.new(0.5, 0, 0, 6),
+		Size = UDim2.fromOffset(34, 3),
+		BackgroundColor3 = C.Dim,
+		BackgroundTransparency = 0.45,
+		BorderSizePixel = 0,
+		ZIndex = 4,
+	}, header)
+	corner(grab, 99)
 
 	label(header, {
 		Text = config.Title,
 		Font = F_BOLD,
 		TextSize = 17,
-		Position = UDim2.fromOffset(0, 10),
+		Position = UDim2.fromOffset(0, 16),
 		Size = UDim2.new(1, -110, 0, 20),
 		TextTruncate = Enum.TextTruncate.AtEnd,
 		ZIndex = 3,
@@ -268,7 +306,7 @@ function Lib.new(cfg)
 		Text = config.Subtitle,
 		TextSize = 11,
 		TextColor3 = C.Dim,
-		Position = UDim2.fromOffset(0, 29),
+		Position = UDim2.fromOffset(0, 35),
 		Size = UDim2.new(1, -110, 0, 14),
 		TextTruncate = Enum.TextTruncate.AtEnd,
 		ZIndex = 3,
@@ -286,7 +324,7 @@ function Lib.new(cfg)
 			AutoButtonColor = false,
 			AnchorPoint = Vector2.new(1, 0),
 			Size = UDim2.fromOffset(40, 40),
-			Position = UDim2.new(1, x, 0, 6),
+			Position = UDim2.new(1, x, 0, 8),
 			ZIndex = 4,
 		}, header)
 		corner(b, 10)
@@ -318,8 +356,8 @@ function Lib.new(cfg)
 	-- ---------- tab bar ----------
 	local tabBar = new("ScrollingFrame", {
 		Name = "TabBar",
-		Position = UDim2.fromOffset(0, 52),
-		Size = UDim2.new(1, 0, 0, 44),
+		Position = UDim2.fromOffset(0, HEADER_H),
+		Size = UDim2.new(1, 0, 0, HIT),
 		BackgroundTransparency = 1,
 		BorderSizePixel = 0,
 		ScrollBarThickness = 0,
@@ -332,7 +370,7 @@ function Lib.new(cfg)
 
 	local strip = new("Frame", {
 		Name = "Strip",
-		Size = UDim2.fromOffset(0, 44),
+		Size = UDim2.fromOffset(0, HIT),
 		BackgroundTransparency = 1,
 		ZIndex = 3,
 	}, tabBar)
@@ -343,7 +381,6 @@ function Lib.new(cfg)
 		Position = UDim2.new(0, 0, 1, -4),
 		Size = UDim2.fromOffset(0, 2),
 		BackgroundColor3 = config.Accent,
-		BackgroundTransparency = 0,
 		BorderSizePixel = 0,
 		ZIndex = 5,
 	}, strip)
@@ -353,8 +390,8 @@ function Lib.new(cfg)
 	-- ---------- content ----------
 	local contentHolder = new("Frame", {
 		Name = "Content",
-		Position = UDim2.fromOffset(0, 96),
-		Size = UDim2.new(1, 0, 1, -96),
+		Position = UDim2.fromOffset(0, HEADER_H + HIT),
+		Size = UDim2.new(1, 0, 1, -(HEADER_H + HIT)),
 		BackgroundTransparency = 1,
 		ZIndex = 2,
 	}, win)
@@ -367,7 +404,6 @@ function Lib.new(cfg)
 		TextSize = 20,
 		TextColor3 = C.Text,
 		BackgroundColor3 = C.Surface,
-		BackgroundTransparency = 0,
 		AutoButtonColor = false,
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		Position = UDim2.fromScale(0.5, 0.5),
@@ -384,7 +420,6 @@ function Lib.new(cfg)
 		AnchorPoint = Vector2.new(1, 1),
 		Position = UDim2.new(1, -PAD, 1, -PAD),
 		Size = UDim2.fromOffset(280, 0),
-		AutomaticSize = Enum.AutomaticSize.Y,
 		BackgroundTransparency = 1,
 		ZIndex = 30,
 	}, gui)
@@ -441,15 +476,13 @@ function Lib.new(cfg)
 	local function applyLayout()
 		local mobile = isMobile()
 		baseSize = mobile and BASE_MOBILE or BASE_DESKTOP
-		holder.Size = UDim2.fromOffset(baseSize.X, isMinimized and 52 or baseSize.Y)
+		holder.Size = UDim2.fromOffset(baseSize.X, isMinimized and HEADER_H or baseSize.Y)
 		local vp = viewport()
 
 		local fitX = vp.X * 0.94 / baseSize.X
 		local fitY = vp.Y * 0.90 / baseSize.Y
-		local s = math.min(fitX, fitY)
-		s = math.clamp(s, 0.55, 1)
-		s = math.min(s, fitX, fitY)
-		baseScale = s
+		local s = math.clamp(math.min(fitX, fitY), 0.55, 1)
+		baseScale = math.min(s, fitX, fitY)
 
 		if not isOpen then
 			scale.Scale = baseScale
@@ -486,7 +519,7 @@ function Lib.new(cfg)
 	end))
 
 	-- ============================================================
-	-- DRAGGING
+	-- DRAG
 	-- ============================================================
 	local function makeDraggable(handle, target, skipCheck, onEnd)
 		local dragging, startInput, startPos
@@ -542,7 +575,11 @@ function Lib.new(cfg)
 			recenter()
 			applyLayout()
 			if #tabs == 0 then
-				obj:Tab({ Title = "Main" })
+				local auto = obj:Tab({ Title = "Main" })
+				local sec = auto:Section({ Title = "Welcome" })
+				sec:Label({ Text = "VeniceUI is running." })
+				sec:Paragraph({ Text = "Build your own tabs and components from the script." })
+				sec:Button({ Title = "Test notify", Callback = function() obj:Notify("Hello") end })
 			end
 			if pendingLoad then
 				pendingLoad = false
@@ -571,9 +608,6 @@ function Lib.new(cfg)
 		end)
 	end
 
-	-- ============================================================
-	-- SAVE / LOAD
-	-- ============================================================
 	local function canFiles()
 		return type(writefile) == "function" and type(readfile) == "function" and type(isfile) == "function"
 	end
@@ -587,6 +621,7 @@ function Lib.new(cfg)
 			BackgroundColor3 = C.Raised,
 			BackgroundTransparency = 1,
 			BorderSizePixel = 0,
+			Active = true,
 			ZIndex = 2,
 		}, parent)
 		corner(r, 9)
@@ -630,7 +665,6 @@ function Lib.new(cfg)
 			ScrollBarImageColor3 = C.Dim,
 			ScrollBarImageTransparency = 0.4,
 			CanvasSize = UDim2.new(0, 0, 0, 0),
-			AutomaticCanvasSize = Enum.AutomaticSize.Y,
 			ScrollingDirection = Enum.ScrollingDirection.Y,
 			Visible = false,
 			ZIndex = 2,
@@ -639,11 +673,17 @@ function Lib.new(cfg)
 
 		local list = new("Frame", {
 			Size = UDim2.new(1, 0, 0, 0),
-			AutomaticSize = Enum.AutomaticSize.Y,
 			BackgroundTransparency = 1,
 			ZIndex = 2,
 		}, content)
-		new("UIListLayout", { Padding = UDim.new(0, 12), SortOrder = Enum.SortOrder.LayoutOrder }, list)
+		local listLayout = new("UIListLayout", {
+			Padding = UDim.new(0, 12),
+			SortOrder = Enum.SortOrder.LayoutOrder,
+		}, list)
+
+		trackHeight(list, listLayout, 0, function(h)
+			content.CanvasSize = UDim2.fromOffset(0, h + PAD * 2)
+		end)
 
 		local pad = new("Frame", {
 			Size = UDim2.new(1, 0, 0, 0),
@@ -666,15 +706,19 @@ function Lib.new(cfg)
 			s = s or {}
 			local section = new("Frame", {
 				Size = UDim2.new(1, 0, 0, 0),
-				AutomaticSize = Enum.AutomaticSize.Y,
 				BackgroundColor3 = C.Surface,
-				BackgroundTransparency = 0,
 				BorderSizePixel = 0,
 				ZIndex = 2,
 			}, list)
 			corner(section, 12)
 			stroke(section)
 			padding(section, 12, 12, 12, 12)
+
+			local sectionLayout = new("UIListLayout", {
+				Padding = UDim.new(0, 8),
+				SortOrder = Enum.SortOrder.LayoutOrder,
+			}, section)
+			trackHeight(section, sectionLayout, 24)
 
 			if s.Title then
 				label(section, {
@@ -689,11 +733,15 @@ function Lib.new(cfg)
 
 			local body = new("Frame", {
 				Size = UDim2.new(1, 0, 0, 0),
-				AutomaticSize = Enum.AutomaticSize.Y,
 				BackgroundTransparency = 1,
+				LayoutOrder = 2,
 				ZIndex = 2,
 			}, section)
-			new("UIListLayout", { Padding = UDim.new(0, 8), SortOrder = Enum.SortOrder.LayoutOrder }, body)
+			local bodyLayout = new("UIListLayout", {
+				Padding = UDim.new(0, 8),
+				SortOrder = Enum.SortOrder.LayoutOrder,
+			}, body)
+			trackHeight(body, bodyLayout, 0)
 
 			local sec = { body = body }
 
@@ -895,14 +943,12 @@ function Lib.new(cfg)
 					Position = UDim2.new(0, 0, 0, 46),
 					Size = UDim2.new(1, 0, 0, 0),
 					BackgroundColor3 = C.Surface,
-					BackgroundTransparency = 0,
 					BorderSizePixel = 0,
 					ClipsDescendants = true,
 					ScrollBarThickness = 2,
 					ScrollBarImageColor3 = C.Dim,
 					ScrollBarImageTransparency = 0.5,
 					CanvasSize = UDim2.new(0, 0, 0, 0),
-					AutomaticCanvasSize = Enum.AutomaticSize.Y,
 					ScrollingDirection = Enum.ScrollingDirection.Y,
 					ZIndex = 6,
 				}, r)
@@ -912,11 +958,16 @@ function Lib.new(cfg)
 
 				local inner = new("Frame", {
 					Size = UDim2.new(1, 0, 0, 0),
-					AutomaticSize = Enum.AutomaticSize.Y,
 					BackgroundTransparency = 1,
 					ZIndex = 6,
 				}, listFrame)
-				new("UIListLayout", { Padding = UDim.new(0, 2), SortOrder = Enum.SortOrder.LayoutOrder }, inner)
+				local innerLayout = new("UIListLayout", {
+					Padding = UDim.new(0, 2),
+					SortOrder = Enum.SortOrder.LayoutOrder,
+				}, inner)
+				trackHeight(inner, innerLayout, 0, function(h)
+					listFrame.CanvasSize = UDim2.fromOffset(0, h + 12)
+				end)
 
 				local options = o.Options or {}
 				local listOpen = false
@@ -1069,6 +1120,7 @@ function Lib.new(cfg)
 			function sec:Textbox(o)
 				o = o or {}
 				local r = row(body, HIT)
+				r.Active = false
 				label(r, {
 					Text = o.Title or "Text",
 					Position = UDim2.fromOffset(12, 0),
@@ -1173,13 +1225,14 @@ function Lib.new(cfg)
 			function sec:Label(o)
 				o = o or {}
 				local t = label(body, {
-					Text = o.Text or "Label",
 					TextWrapped = true,
-					AutomaticSize = Enum.AutomaticSize.Y,
-					Size = UDim2.new(1, 0, 0, 0),
+					Size = UDim2.new(1, 0, 0, 16),
 				})
+				autoText(t, o.Text or "Label", 13, F_REG)
 				local api = {}
-				function api:Set(v) t.Text = tostring(v) end
+				function api:Set(v)
+					autoText(t, tostring(v), 13, F_REG)
+				end
 				function api:Get() return t.Text end
 				return api
 			end
@@ -1187,16 +1240,17 @@ function Lib.new(cfg)
 			function sec:Paragraph(o)
 				o = o or {}
 				local t = label(body, {
-					Text = o.Text or "",
 					TextSize = 11,
 					TextColor3 = C.Dim,
 					TextWrapped = true,
-					AutomaticSize = Enum.AutomaticSize.Y,
-					Size = UDim2.new(1, 0, 0, 0),
 					TextYAlignment = Enum.TextYAlignment.Top,
+					Size = UDim2.new(1, 0, 0, 14),
 				})
+				autoText(t, o.Text or "", 11, F_REG)
 				local api = {}
-				function api:Set(v) t.Text = tostring(v) end
+				function api:Set(v)
+					autoText(t, tostring(v), 11, F_REG)
+				end
 				function api:Get() return t.Text end
 				return api
 			end
@@ -1240,7 +1294,6 @@ function Lib.new(cfg)
 		return tab
 	end
 
-	-- ---------- tab buttons ----------
 	local cursor = 0
 	local function addTabButton(tab)
 		local width = TextService:GetTextSize(tab.title, 13, F_MED, Vector2.new(1000, 100)).X + 28
@@ -1270,7 +1323,7 @@ function Lib.new(cfg)
 	end
 
 	-- ============================================================
-	-- PUBLIC OBJECT
+	-- PUBLIC
 	-- ============================================================
 	table.insert(Lib.__instances, obj)
 
@@ -1282,7 +1335,7 @@ function Lib.new(cfg)
 		isMinimized = not isMinimized
 		tabBar.Visible = not isMinimized
 		contentHolder.Visible = not isMinimized
-		tween(holder, DUR.open, { Size = UDim2.fromOffset(baseSize.X, isMinimized and 52 or baseSize.Y) })
+		tween(holder, DUR.open, { Size = UDim2.fromOffset(baseSize.X, isMinimized and HEADER_H or baseSize.Y) })
 	end
 
 	function obj:SetAccent(color)
@@ -1299,7 +1352,6 @@ function Lib.new(cfg)
 		notifyIndex = notifyIndex + 1
 		local toast = new("Frame", {
 			Size = UDim2.new(1, 0, 0, 0),
-			AutomaticSize = Enum.AutomaticSize.Y,
 			BackgroundColor3 = C.Surface,
 			BackgroundTransparency = 1,
 			BorderSizePixel = 0,
@@ -1309,7 +1361,8 @@ function Lib.new(cfg)
 		corner(toast, 12)
 		stroke(toast)
 		padding(toast, 12, 12, 12, 12)
-		new("UIListLayout", { Padding = UDim.new(0, 4), SortOrder = Enum.SortOrder.LayoutOrder }, toast)
+		local tLayout = new("UIListLayout", { Padding = UDim.new(0, 4), SortOrder = Enum.SortOrder.LayoutOrder }, toast)
+		trackHeight(toast, tLayout, 24)
 
 		label(toast, {
 			Text = o.Title or "Notice",
@@ -1318,15 +1371,14 @@ function Lib.new(cfg)
 			Size = UDim2.new(1, 0, 0, 16),
 			LayoutOrder = 1,
 		})
-		label(toast, {
-			Text = o.Text or "",
+		local bodyLabel = label(toast, {
 			TextSize = 11,
 			TextColor3 = C.Dim,
 			TextWrapped = true,
-			AutomaticSize = Enum.AutomaticSize.Y,
-			Size = UDim2.new(1, 0, 0, 0),
 			LayoutOrder = 2,
+			Size = UDim2.new(1, 0, 0, 14),
 		})
+		autoText(bodyLabel, o.Text or "", 11, F_REG)
 
 		local us = new("UIScale", { Scale = 0.94 }, toast)
 		tween(us, DUR.open, { Scale = 1 })
@@ -1348,7 +1400,6 @@ function Lib.new(cfg)
 			AnchorPoint = Vector2.new(0.5, 0.5),
 			Position = UDim2.fromScale(0.5, 0.5),
 			Size = UDim2.fromOffset(300, 0),
-			AutomaticSize = Enum.AutomaticSize.Y,
 			BackgroundColor3 = C.Surface,
 			BackgroundTransparency = 1,
 			BorderSizePixel = 0,
@@ -1359,18 +1410,18 @@ function Lib.new(cfg)
 		padding(card, 20, 20, 20, 20)
 
 		local us = new("UIScale", { Scale = 0.94 }, card)
-		new("UIListLayout", { Padding = UDim.new(0, 12), SortOrder = Enum.SortOrder.LayoutOrder }, card)
+		local cardLayout = new("UIListLayout", { Padding = UDim.new(0, 12), SortOrder = Enum.SortOrder.LayoutOrder }, card)
+		trackHeight(card, cardLayout, 40)
 
 		label(card, { Text = o.Title or "Confirm", Font = F_BOLD, TextSize = 17, Size = UDim2.new(1, 0, 0, 20), LayoutOrder = 1 })
-		label(card, {
-			Text = o.Text or "",
+		local textLabel = label(card, {
 			TextSize = 13,
 			TextColor3 = C.Dim,
 			TextWrapped = true,
-			AutomaticSize = Enum.AutomaticSize.Y,
-			Size = UDim2.new(1, 0, 0, 0),
 			LayoutOrder = 2,
+			Size = UDim2.new(1, 0, 0, 14),
 		})
+		autoText(textLabel, o.Text or "", 13, F_REG)
 
 		local rowFrame = new("Frame", {
 			Size = UDim2.new(1, 0, 0, HIT),
@@ -1474,9 +1525,6 @@ function Lib.new(cfg)
 		if _G.VeniceUI == Lib and #Lib.__instances == 0 then _G.VeniceUI = nil end
 	end
 
-	-- ============================================================
-	-- TABS API
-	-- ============================================================
 	function obj:Tab(tabData)
 		tabData = tabData or {}
 		local tab = makeTab(tabData)
@@ -1543,9 +1591,6 @@ function Lib.new(cfg)
 		if input.KeyCode == config.ToggleKey then obj:Toggle() end
 	end))
 
-	-- ============================================================
-	-- HEADER WIRING
-	-- ============================================================
 	track(header.Minimize.Activated:Connect(function() obj:Minimize() end))
 	track(header.Close.Activated:Connect(function() close() end))
 
