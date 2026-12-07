@@ -1,5 +1,5 @@
 --[[
-    MainUI — Premium Dark Roblox UI Library
+    MainUI — Premium Dark Roblox UI Library · Refined Edition
     Single-file Luau library intended to be hosted as a raw GitHub file.
 
     LOAD:
@@ -35,7 +35,7 @@ local Workspace = game:GetService("Workspace")
 assert(RunService:IsClient(), "MainUI must run on the Roblox client.")
 
 local LocalPlayer = Players.LocalPlayer
-local Library = { Version = "2.0.0" }
+local Library = { Version = "2.1.0" }
 local WindowMethods = {}
 WindowMethods.__index = WindowMethods
 local TabMethods = {}
@@ -44,14 +44,15 @@ local SectionMethods = {}
 SectionMethods.__index = SectionMethods
 
 Library.Theme = {
-    Background = Color3.fromRGB(11, 11, 13),
-    Surface = Color3.fromRGB(17, 17, 20),
-    Component = Color3.fromRGB(23, 23, 27),
-    Hover = Color3.fromRGB(32, 32, 37),
-    Border = Color3.fromRGB(42, 42, 48),
+    Background = Color3.fromRGB(10, 10, 12),
+    Surface = Color3.fromRGB(16, 16, 19),
+    Component = Color3.fromRGB(22, 22, 26),
+    Hover = Color3.fromRGB(31, 31, 36),
+    Border = Color3.fromRGB(39, 39, 45),
     Text = Color3.fromRGB(244, 244, 245),
-    SecondaryText = Color3.fromRGB(146, 146, 155),
-    MutedText = Color3.fromRGB(104, 104, 114),
+    SecondaryText = Color3.fromRGB(151, 151, 160),
+    MutedText = Color3.fromRGB(112, 112, 122),
+    Selected = Color3.fromRGB(37, 37, 43),
     White = Color3.fromRGB(255, 255, 255),
 }
 
@@ -177,8 +178,8 @@ local function buttonBase(parent, text, size, background)
         TextSize = 12,
         TextWrapped = false,
     }, parent)
-    corner(button, 9)
-    stroke(button, THEME.Border, 0.38, 1)
+    corner(button, 10)
+    stroke(button, THEME.Border, 0.32, 1)
     return button
 end
 
@@ -258,11 +259,11 @@ function WindowMethods:_buildWindow()
         Position = UDim2.fromScale(0.5, 0.5),
         Size = UDim2.fromOffset(720, 520),
         BackgroundColor3 = Color3.new(0, 0, 0),
-        BackgroundTransparency = 0.55,
+        BackgroundTransparency = 0.48,
         BorderSizePixel = 0,
         ZIndex = 1,
     }, root)
-    corner(shadow, 20)
+    corner(shadow, 22)
     self.Shadow = shadow
 
     local frame = create("Frame", {
@@ -276,8 +277,8 @@ function WindowMethods:_buildWindow()
         ClipsDescendants = true,
         ZIndex = 2,
     }, root)
-    corner(frame, 18)
-    local frameStroke = stroke(frame, THEME.Border, 0.12, 1)
+    corner(frame, 22)
+    local frameStroke = stroke(frame, THEME.Border, 0.08, 1)
     if self.Config.HasOutline == false then
         frameStroke.Transparency = 1
     end
@@ -297,13 +298,13 @@ function WindowMethods:_buildWindow()
 
     local titleMark = create("Frame", {
         Name = "Mark",
-        Position = UDim2.fromOffset(17, 18),
-        Size = UDim2.fromOffset(22, 22),
+        Position = UDim2.fromOffset(18, 17),
+        Size = UDim2.fromOffset(24, 24),
         BackgroundColor3 = THEME.Component,
         BorderSizePixel = 0,
         ZIndex = 5,
     }, header)
-    corner(titleMark, 7)
+    corner(titleMark, 8)
     stroke(titleMark, THEME.Border, 0.25, 1)
     local markText = resolveIcon(self.Config.Icon)
     if markText == "" then markText = "N" end
@@ -312,7 +313,7 @@ function WindowMethods:_buildWindow()
 
     local titleLabel = label(header, self.Config.Title or "NOVA UI", 14, THEME.Text, Enum.Font.GothamSemibold, 20)
     titleLabel.Name = "WindowTitle"
-    titleLabel.Position = UDim2.fromOffset(49, 10)
+    titleLabel.Position = UDim2.fromOffset(52, 9)
     titleLabel.Size = UDim2.new(1, -150, 0, 20)
     self.TitleLabel = titleLabel
 
@@ -322,7 +323,7 @@ function WindowMethods:_buildWindow()
     end
     local subtitleLabel = label(header, subtitleText or "Premium Interface Framework", 10, THEME.MutedText, Enum.Font.Gotham, 16)
     subtitleLabel.Name = "WindowSubtitle"
-    subtitleLabel.Position = UDim2.fromOffset(49, 30)
+    subtitleLabel.Position = UDim2.fromOffset(52, 30)
     subtitleLabel.Size = UDim2.new(1, -150, 0, 16)
     self.SubtitleLabel = subtitleLabel
 
@@ -381,11 +382,12 @@ function WindowMethods:_buildWindow()
         ZIndex = 3,
     }, body)
     self.Sidebar = sidebar
-    padding(sidebar, 10, 10, 14, 12)
+    padding(sidebar, 12, 12, 16, 14)
+    local sidebarEdge = create("Frame", { Name = "Edge", BackgroundColor3 = THEME.Border, BackgroundTransparency = 0.42, BorderSizePixel = 0, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, 0, 0, 0), Size = UDim2.new(0, 1, 1, 0), ZIndex = 4 }, sidebar)
 
     local sideLayout = create("UIListLayout", {
         SortOrder = Enum.SortOrder.LayoutOrder,
-        Padding = UDim.new(0, 7),
+        Padding = UDim.new(0, 8),
     }, sidebar)
     self.SidebarLayout = sideLayout
 
@@ -419,7 +421,8 @@ function WindowMethods:_buildWindow()
         ZIndex = 5,
     }, body)
     self.MobileNav = mobileNav
-    padding(mobileNav, 10, 10, 8, 8)
+    create("Frame", { Name = "TopDivider", BackgroundColor3 = THEME.Border, BackgroundTransparency = 0.35, BorderSizePixel = 0, Size = UDim2.new(1, 0, 0, 1), ZIndex = 7 }, mobileNav)
+    padding(mobileNav, 12, 12, 9, 8)
     create("UIListLayout", {
         FillDirection = Enum.FillDirection.Horizontal,
         SortOrder = Enum.SortOrder.LayoutOrder,
@@ -602,6 +605,13 @@ function WindowMethods:_refreshLayout(instant)
     for _, tab in ipairs(self.Tabs) do
         tab.NavButton.Size = mobile and UDim2.fromOffset(116, 36) or UDim2.new(1, 0, 0, 38)
         tab.NavButton.TextSize = mobile and 11 or (tablet and 11 or 12)
+        tab.PageHeader.Position = UDim2.fromOffset(mobile and 16 or 24, mobile and 15 or 20)
+        tab.PageHeader.Size = UDim2.new(1, mobile and -32 or -48, 0, 56)
+        tab.Scroll.Position = UDim2.fromOffset(0, mobile and 76 or 82)
+        tab.Scroll.Size = UDim2.new(1, 0, 1, mobile and -76 or -82)
+        tab.ScrollPadding.PaddingLeft = UDim.new(0, mobile and 14 or 24)
+        tab.ScrollPadding.PaddingRight = UDim.new(0, mobile and 14 or 24)
+        tab.ScrollPadding.PaddingBottom = UDim.new(0, mobile and 16 or 24)
         tab.PageHeaderTitle.TextSize = mobile and 18 or 20
         tab.PageHeaderDescription.TextSize = mobile and 11 or 12
     end
@@ -679,9 +689,9 @@ function WindowMethods:SelectTab(tabOrName)
     for _, tab in ipairs(self.Tabs) do
         local active = tab == selected
         tab.Page.Visible = active
-        tab.NavButton.BackgroundColor3 = active and THEME.Hover or THEME.Surface
+        tab.NavButton.BackgroundColor3 = active and THEME.Selected or THEME.Surface
         tab.NavButton.TextColor3 = active and THEME.Text or THEME.SecondaryText
-        tab.MobileButton.BackgroundColor3 = active and THEME.Hover or THEME.Surface
+        tab.MobileButton.BackgroundColor3 = active and THEME.Selected or THEME.Surface
         tab.MobileButton.TextColor3 = active and THEME.Text or THEME.SecondaryText
         if tab.NavStroke then
             tab.NavStroke.Transparency = active and 0.08 or 1
@@ -706,21 +716,23 @@ function WindowMethods:CreateTab(options)
 
     local resolvedIcon = resolveIcon(options.Icon)
     local navButton = buttonBase(self.Sidebar, (resolvedIcon ~= "" and (resolvedIcon .. "   ") or "") .. tabName,
-        UDim2.new(1, 0, 0, 38), THEME.Surface)
+        UDim2.new(1, 0, 0, 40), THEME.Surface)
     navButton.Name = "Tab_" .. tostring(#self.Tabs + 1)
     navButton.LayoutOrder = #self.Tabs + 1
     navButton.TextXAlignment = Enum.TextXAlignment.Left
     navButton.TextSize = 12
-    padding(navButton, 12, 8, 0, 0)
+    corner(navButton, 10)
+    padding(navButton, 13, 8, 0, 0)
     local navStroke = stroke(navButton, THEME.White, 1, 1)
     tab.NavButton = navButton
     tab.NavStroke = navStroke
 
     local mobileButton = buttonBase(self.MobileNav, (resolvedIcon ~= "" and (resolvedIcon .. "  ") or "") .. tabName,
-        UDim2.fromOffset(116, 36), THEME.Surface)
+        UDim2.fromOffset(116, 38), THEME.Surface)
     mobileButton.Name = "MobileTab_" .. tostring(#self.Tabs + 1)
     mobileButton.LayoutOrder = #self.Tabs + 1
     mobileButton.TextSize = 11
+    corner(mobileButton, 11)
     mobileButton.TextXAlignment = Enum.TextXAlignment.Center
     tab.MobileButton = mobileButton
     tab.MobileStroke = stroke(mobileButton, THEME.White, 1, 1)
@@ -743,8 +755,8 @@ function WindowMethods:CreateTab(options)
     local pageHeader = create("Frame", {
         Name = "PageHeader",
         BackgroundTransparency = 1,
-        Position = UDim2.fromOffset(20, 17),
-        Size = UDim2.new(1, -40, 0, 54),
+        Position = UDim2.fromOffset(24, 20),
+        Size = UDim2.new(1, -48, 0, 56),
     }, page)
     tab.PageHeader = pageHeader
     local pageTitle = label(pageHeader, tabName, 20, THEME.Text, Enum.Font.GothamSemibold, 25)
@@ -760,8 +772,8 @@ function WindowMethods:CreateTab(options)
         Name = "Components",
         BackgroundTransparency = 1,
         BorderSizePixel = 0,
-        Position = UDim2.fromOffset(0, 78),
-        Size = UDim2.new(1, 0, 1, -78),
+        Position = UDim2.fromOffset(0, 82),
+        Size = UDim2.new(1, 0, 1, -82),
         CanvasSize = UDim2.new(0, 0, 0, 0),
         AutomaticCanvasSize = Enum.AutomaticSize.Y,
         ScrollBarThickness = 3,
@@ -771,10 +783,11 @@ function WindowMethods:CreateTab(options)
         ClipsDescendants = true,
     }, page)
     tab.Scroll = scroll
-    padding(scroll, 20, 20, 4, 20)
+    local scrollPadding = padding(scroll, 24, 24, 5, 24)
+    tab.ScrollPadding = scrollPadding
     local itemLayout = create("UIListLayout", {
         SortOrder = Enum.SortOrder.LayoutOrder,
-        Padding = UDim.new(0, 10),
+        Padding = UDim.new(0, 12),
     }, scroll)
     tab.ItemLayout = itemLayout
 
@@ -823,16 +836,16 @@ function TabMethods:_makeCard(name, description, searchable)
         ClipsDescendants = false,
         LayoutOrder = order,
     }, self.Scroll)
-    corner(card, 12)
-    stroke(card, THEME.Border, 0.3, 1)
-    padding(card, 13, 13, 11, 11)
+    corner(card, 14)
+    stroke(card, THEME.Border, 0.38, 1)
+    padding(card, 16, 16, 14, 14)
     create("UIListLayout", {
         SortOrder = Enum.SortOrder.LayoutOrder,
-        Padding = UDim.new(0, 7),
+        Padding = UDim.new(0, 8),
     }, card)
 
     if name and name ~= "" then
-        local title = label(card, tostring(name), 12, THEME.Text, Enum.Font.GothamMedium, 18)
+        local title = label(card, tostring(name), 13, THEME.Text, Enum.Font.GothamSemibold, 20)
         title.Name = "ComponentTitle"
         title.LayoutOrder = 1
     end
@@ -846,7 +859,7 @@ function TabMethods:_makeCard(name, description, searchable)
             Font = Enum.Font.Gotham,
             Text = tostring(description),
             TextColor3 = THEME.MutedText,
-            TextSize = 10,
+            TextSize = 11,
             TextWrapped = true,
             TextXAlignment = Enum.TextXAlignment.Left,
             TextYAlignment = Enum.TextYAlignment.Top,
