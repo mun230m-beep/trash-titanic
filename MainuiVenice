@@ -1,8 +1,8 @@
 --[[
-	VeniceUI v1.3 — single-file Roblox UI library
+	VeniceUI v1.4 — single-file Roblox UI library
 	Dark / soft / mobile-first / draggable. No assets, no loadstring, no external libs.
-	Deterministic layout (no AutomaticSize / AutomaticCanvasSize).
-	Every callback is pcall-protected. Destroy() severs every connection and deletes every instance.
+	Every callback and every element constructor is pcall-protected.
+	Destroy() severs every connection and deletes every instance.
 ]]
 
 local Players = game:GetService("Players")
@@ -20,9 +20,6 @@ if _G.VeniceUI then
 	_G.VeniceUI = nil
 end
 
--- ============================================================
--- THEME / CONSTANTS
--- ============================================================
 local C = {
 	Background = Color3.fromRGB(11, 11, 13),
 	Surface    = Color3.fromRGB(17, 17, 20),
@@ -57,9 +54,6 @@ local TEXTS = {
 	Empty    = "Empty",
 }
 
--- ============================================================
--- HELPERS
--- ============================================================
 local function new(class, props, parent)
 	local inst = Instance.new(class)
 	if props then
@@ -133,9 +127,6 @@ local function guiParent()
 	return target
 end
 
--- ============================================================
--- LIBRARY
--- ============================================================
 local Lib = {}
 Lib.__instances = {}
 
@@ -176,6 +167,7 @@ function Lib.new(cfg)
 	local openedOnce = false
 	local pendingLoad = true
 	local notifyIndex = 0
+	local elementCount = 0
 	local obj = {}
 
 	local function track(conn)
@@ -188,36 +180,18 @@ function Lib.new(cfg)
 		inst[prop] = config.Accent
 	end
 
-	-- ---------- deterministic height ----------
-	local function trackHeight(container, layoutObj, extra, onChange)
-		local function update()
-			local h = layoutObj.AbsoluteContentSize.Y + (extra or 0)
-			if math.abs(container.Size.Y.Offset - h) > 0.5 then
-				container.Size = UDim2.new(container.Size.X.Scale, container.Size.X.Offset, 0, h)
-				if onChange then onChange(h) end
-			end
+	local function report(where, err)
+		warn("[VeniceUI] " .. where .. ": " .. tostring(err))
+		if obj.Notify then
+			pcall(function()
+				obj:Notify({ Title = "Error: " .. where, Text = tostring(err), Duration = 8 })
+			end)
 		end
-		track(layoutObj:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(update))
-		task.defer(update)
-		update()
 	end
 
-	local function autoText(t, text, size, font)
-		t.Text = text
-		local function measure()
-			local w = t.AbsoluteSize.X
-			if w < 40 then w = 220 end
-			local h = TextService:GetTextSize(text, size, font, Vector2.new(w, 2000)).Y
-			if math.abs(t.Size.Y.Offset - h) > 0.5 then
-				t.Size = UDim2.new(1, 0, 0, h)
-			end
-		end
-		track(t:GetPropertyChangedSignal("AbsoluteSize"):Connect(measure))
-		task.defer(measure)
-		measure()
-	end
-
-	-- ---------- gui ----------
+	-- ============================================================
+	-- GUI
+	-- ============================================================
 	local gui = new("ScreenGui", {
 		Name = config.Name,
 		ResetOnSpawn = false,
@@ -241,6 +215,7 @@ function Lib.new(cfg)
 		Position = UDim2.fromScale(0.5, 0.5),
 		Size = UDim2.fromOffset(baseSize.X, baseSize.Y),
 		BackgroundTransparency = 1,
+		Active = true,
 		ZIndex = 10,
 		Visible = false,
 	}, gui)
@@ -265,16 +240,19 @@ function Lib.new(cfg)
 		BackgroundTransparency = 0,
 		BorderSizePixel = 0,
 		ClipsDescendants = true,
+		Active = true,
 		ZIndex = 1,
 	}, holder)
 	corner(win, 18)
 	stroke(win)
 
-	-- ---------- header ----------
+	-- ---------- header (opaque on purpose: guaranteed hit target) ----------
 	local header = new("Frame", {
 		Name = "Header",
 		Size = UDim2.new(1, 0, 0, HEADER_H),
-		BackgroundTransparency = 1,
+		BackgroundColor3 = C.Background,
+		BackgroundTransparency = 0,
+		BorderSizePixel = 0,
 		Active = true,
 		ZIndex = 3,
 	}, win)
@@ -437,6 +415,7 @@ function Lib.new(cfg)
 		BackgroundTransparency = 0.55,
 		BorderSizePixel = 0,
 		Visible = false,
+		Active = true,
 		ZIndex = 40,
 	}, gui)
 
@@ -576,10 +555,12 @@ function Lib.new(cfg)
 			applyLayout()
 			if #tabs == 0 then
 				local auto = obj:Tab({ Title = "Main" })
-				local sec = auto:Section({ Title = "Welcome" })
-				sec:Label({ Text = "VeniceUI is running." })
-				sec:Paragraph({ Text = "Build your own tabs and components from the script." })
-				sec:Button({ Title = "Test notify", Callback = function() obj:Notify("Hello") end })
+				if auto then
+					local sec = auto:Section({ Title = "Welcome" })
+					sec:Label({ Text = "VeniceUI is running." })
+					sec:Paragraph({ Text = "Add your own tabs and components from the script." })
+					sec:Button({ Title = "Test notify", Callback = function() obj:Notify("Hello") end })
+				end
 			end
 			if pendingLoad then
 				pendingLoad = false
@@ -613,8 +594,19 @@ function Lib.new(cfg)
 	end
 
 	-- ============================================================
-	-- COMPONENTS
+	-- ELEMENT HELPERS
 	-- ============================================================
+	local function safe(fn)
+		return function(...)
+			local ok, res = pcall(fn, ...)
+			if not ok then
+				report("element", res)
+				return { Set = function() end, Get = function() return nil end }
+			end
+			return res
+		end
+	end
+
 	local function row(parent, height)
 		local r = new("Frame", {
 			Size = UDim2.new(1, 0, 0, height or HIT),
@@ -655,6 +647,9 @@ function Lib.new(cfg)
 		end))
 	end
 
+	-- ============================================================
+	-- TAB
+	-- ============================================================
 	local function makeTab(tabData)
 		local content = new("ScrollingFrame", {
 			Name = tabData.Title or "Tab",
@@ -665,6 +660,7 @@ function Lib.new(cfg)
 			ScrollBarImageColor3 = C.Dim,
 			ScrollBarImageTransparency = 0.4,
 			CanvasSize = UDim2.new(0, 0, 0, 0),
+			AutomaticCanvasSize = Enum.AutomaticSize.Y,
 			ScrollingDirection = Enum.ScrollingDirection.Y,
 			Visible = false,
 			ZIndex = 2,
@@ -673,17 +669,31 @@ function Lib.new(cfg)
 
 		local list = new("Frame", {
 			Size = UDim2.new(1, 0, 0, 0),
+			AutomaticSize = Enum.AutomaticSize.Y,
 			BackgroundTransparency = 1,
 			ZIndex = 2,
 		}, content)
-		local listLayout = new("UIListLayout", {
-			Padding = UDim.new(0, 12),
-			SortOrder = Enum.SortOrder.LayoutOrder,
-		}, list)
+		new("UIListLayout", { Padding = UDim.new(0, 12), SortOrder = Enum.SortOrder.LayoutOrder }, list)
 
-		trackHeight(list, listLayout, 0, function(h)
-			content.CanvasSize = UDim2.fromOffset(0, h + PAD * 2)
-		end)
+		local function refreshCanvas()
+			if destroyed then return end
+			local h = list.AbsoluteSize.Y
+			if h <= 0 then
+				h = 0
+				for _, c in ipairs(list:GetChildren()) do
+					if c:IsA("GuiObject") then h = h + c.AbsoluteSize.Y end
+				end
+			end
+			if h > 0 then
+				content.CanvasSize = UDim2.fromOffset(0, h + PAD * 2)
+			end
+		end
+
+		track(list:GetPropertyChangedSignal("AbsoluteSize"):Connect(refreshCanvas))
+		track(list.ChildAdded:Connect(function() task.defer(refreshCanvas) end))
+		track(list.ChildRemoved:Connect(function() task.defer(refreshCanvas) end))
+		task.delay(0.3, refreshCanvas)
+		task.delay(0.9, refreshCanvas)
 
 		local pad = new("Frame", {
 			Size = UDim2.new(1, 0, 0, 0),
@@ -706,6 +716,7 @@ function Lib.new(cfg)
 			s = s or {}
 			local section = new("Frame", {
 				Size = UDim2.new(1, 0, 0, 0),
+				AutomaticSize = Enum.AutomaticSize.Y,
 				BackgroundColor3 = C.Surface,
 				BorderSizePixel = 0,
 				ZIndex = 2,
@@ -713,12 +724,10 @@ function Lib.new(cfg)
 			corner(section, 12)
 			stroke(section)
 			padding(section, 12, 12, 12, 12)
-
-			local sectionLayout = new("UIListLayout", {
+			new("UIListLayout", {
 				Padding = UDim.new(0, 8),
 				SortOrder = Enum.SortOrder.LayoutOrder,
 			}, section)
-			trackHeight(section, sectionLayout, 24)
 
 			if s.Title then
 				label(section, {
@@ -733,15 +742,15 @@ function Lib.new(cfg)
 
 			local body = new("Frame", {
 				Size = UDim2.new(1, 0, 0, 0),
+				AutomaticSize = Enum.AutomaticSize.Y,
 				BackgroundTransparency = 1,
 				LayoutOrder = 2,
 				ZIndex = 2,
 			}, section)
-			local bodyLayout = new("UIListLayout", {
+			new("UIListLayout", {
 				Padding = UDim.new(0, 8),
 				SortOrder = Enum.SortOrder.LayoutOrder,
 			}, body)
-			trackHeight(body, bodyLayout, 0)
 
 			local sec = { body = body }
 
@@ -760,7 +769,7 @@ function Lib.new(cfg)
 					TextTruncate = Enum.TextTruncate.AtEnd,
 				})
 
-				local trackFrame = new("Frame", {
+				local tf = new("Frame", {
 					AnchorPoint = Vector2.new(1, 0.5),
 					Position = UDim2.new(1, -10, 0.5, 0),
 					Size = UDim2.fromOffset(40, 22),
@@ -768,8 +777,8 @@ function Lib.new(cfg)
 					BorderSizePixel = 0,
 					ZIndex = 3,
 				}, r)
-				corner(trackFrame, 99)
-				stroke(trackFrame, 0.92)
+				corner(tf, 99)
+				stroke(tf, 0.92)
 
 				local knob = new("Frame", {
 					Position = UDim2.fromOffset(2, 2),
@@ -777,7 +786,7 @@ function Lib.new(cfg)
 					BackgroundColor3 = C.Text,
 					BorderSizePixel = 0,
 					ZIndex = 4,
-				}, trackFrame)
+				}, tf)
 				corner(knob, 99)
 
 				local state = false
@@ -787,13 +796,12 @@ function Lib.new(cfg)
 					state = v and true or false
 					if o.Flag then flags[o.Flag] = state end
 					tween(knob, DUR.press, { Position = UDim2.fromOffset(state and 20 or 2, 2) })
-					tween(trackFrame, DUR.press, { BackgroundColor3 = state and config.Accent or C.Raised })
+					tween(tf, DUR.press, { BackgroundColor3 = state and config.Accent or C.Raised })
 					if not silent then fire(o.Callback, state) end
 				end
 
 				function api:Set(v) apply(v, true) end
 				function api:Get() return state end
-
 				register(o.Flag, function(v) apply(v, true) end)
 				apply(o.Default or false, true)
 
@@ -949,6 +957,7 @@ function Lib.new(cfg)
 					ScrollBarImageColor3 = C.Dim,
 					ScrollBarImageTransparency = 0.5,
 					CanvasSize = UDim2.new(0, 0, 0, 0),
+					AutomaticCanvasSize = Enum.AutomaticSize.Y,
 					ScrollingDirection = Enum.ScrollingDirection.Y,
 					ZIndex = 6,
 				}, r)
@@ -958,16 +967,11 @@ function Lib.new(cfg)
 
 				local inner = new("Frame", {
 					Size = UDim2.new(1, 0, 0, 0),
+					AutomaticSize = Enum.AutomaticSize.Y,
 					BackgroundTransparency = 1,
 					ZIndex = 6,
 				}, listFrame)
-				local innerLayout = new("UIListLayout", {
-					Padding = UDim.new(0, 2),
-					SortOrder = Enum.SortOrder.LayoutOrder,
-				}, inner)
-				trackHeight(inner, innerLayout, 0, function(h)
-					listFrame.CanvasSize = UDim2.fromOffset(0, h + 12)
-				end)
+				new("UIListLayout", { Padding = UDim.new(0, 2), SortOrder = Enum.SortOrder.LayoutOrder }, inner)
 
 				local options = o.Options or {}
 				local listOpen = false
@@ -1006,53 +1010,51 @@ function Lib.new(cfg)
 					end
 				end
 
-				local function build()
-					for i, opt in ipairs(options) do
-						local optRow = new("TextButton", {
-							Text = "",
-							BackgroundColor3 = C.Raised,
-							BackgroundTransparency = 1,
-							AutoButtonColor = false,
-							Size = UDim2.new(1, 0, 0, HIT),
-							LayoutOrder = i,
-							ZIndex = 7,
-						}, inner)
-						corner(optRow, 8)
-						label(optRow, {
-							Text = tostring(opt),
-							Position = UDim2.fromOffset(10, 0),
-							Size = UDim2.new(1, -40, 1, 0),
-							TextTruncate = Enum.TextTruncate.AtEnd,
-						})
-						marks[opt] = label(optRow, {
-							Text = "",
-							Font = F_BOLD,
-							TextColor3 = config.Accent,
-							TextXAlignment = Enum.TextXAlignment.Right,
-							Position = UDim2.new(1, -24, 0, 0),
-							Size = UDim2.fromOffset(16, HIT),
-						})
+				for i, opt in ipairs(options) do
+					local optRow = new("TextButton", {
+						Text = "",
+						BackgroundColor3 = C.Raised,
+						BackgroundTransparency = 1,
+						AutoButtonColor = false,
+						Size = UDim2.new(1, 0, 0, HIT),
+						LayoutOrder = i,
+						ZIndex = 7,
+					}, inner)
+					corner(optRow, 8)
+					label(optRow, {
+						Text = tostring(opt),
+						Position = UDim2.fromOffset(10, 0),
+						Size = UDim2.new(1, -40, 1, 0),
+						TextTruncate = Enum.TextTruncate.AtEnd,
+					})
+					marks[opt] = label(optRow, {
+						Text = "",
+						Font = F_BOLD,
+						TextColor3 = config.Accent,
+						TextXAlignment = Enum.TextXAlignment.Right,
+						Position = UDim2.new(1, -24, 0, 0),
+						Size = UDim2.fromOffset(16, HIT),
+					})
 
-						track(optRow.MouseEnter:Connect(function() tween(optRow, DUR.hover, { BackgroundTransparency = 0.85 }) end))
-						track(optRow.MouseLeave:Connect(function() tween(optRow, DUR.hover, { BackgroundTransparency = 1 }) end))
+					track(optRow.MouseEnter:Connect(function() tween(optRow, DUR.hover, { BackgroundTransparency = 0.85 }) end))
+					track(optRow.MouseLeave:Connect(function() tween(optRow, DUR.hover, { BackgroundTransparency = 1 }) end))
 
-						track(optRow.Activated:Connect(function()
-							if multi then
-								selected[opt] = (not selected[opt]) and true or nil
-								if o.Flag then flags[o.Flag] = selected end
-								markAll()
-								refresh()
-								fire(o.Callback, api:Get())
-							else
-								selected = opt
-								if o.Flag then flags[o.Flag] = opt end
-								markAll()
-								refresh()
-								closeList()
-								fire(o.Callback, opt)
-							end
-						end))
-					end
+					track(optRow.Activated:Connect(function()
+						if multi then
+							selected[opt] = (not selected[opt]) and true or nil
+							if o.Flag then flags[o.Flag] = selected end
+							markAll()
+							refresh()
+							fire(o.Callback, api:Get())
+						else
+							selected = opt
+							if o.Flag then flags[o.Flag] = opt end
+							markAll()
+							refresh()
+							closeList()
+							fire(o.Callback, opt)
+						end
+					end))
 				end
 
 				track(r.InputBegan:Connect(function(input)
@@ -1085,7 +1087,6 @@ function Lib.new(cfg)
 					function api:Get() return selected end
 				end
 
-				build()
 				refresh()
 				markAll()
 				register(o.Flag, function(v) api:Set(v) end)
@@ -1226,13 +1227,12 @@ function Lib.new(cfg)
 				o = o or {}
 				local t = label(body, {
 					TextWrapped = true,
+					AutomaticSize = Enum.AutomaticSize.Y,
 					Size = UDim2.new(1, 0, 0, 16),
 				})
-				autoText(t, o.Text or "Label", 13, F_REG)
+				t.Text = o.Text or "Label"
 				local api = {}
-				function api:Set(v)
-					autoText(t, tostring(v), 13, F_REG)
-				end
+				function api:Set(v) t.Text = tostring(v) end
 				function api:Get() return t.Text end
 				return api
 			end
@@ -1244,13 +1244,12 @@ function Lib.new(cfg)
 					TextColor3 = C.Dim,
 					TextWrapped = true,
 					TextYAlignment = Enum.TextYAlignment.Top,
+					AutomaticSize = Enum.AutomaticSize.Y,
 					Size = UDim2.new(1, 0, 0, 14),
 				})
-				autoText(t, o.Text or "", 11, F_REG)
+				t.Text = o.Text or ""
 				local api = {}
-				function api:Set(v)
-					autoText(t, tostring(v), 11, F_REG)
-				end
+				function api:Set(v) t.Text = tostring(v) end
 				function api:Get() return t.Text end
 				return api
 			end
@@ -1268,6 +1267,11 @@ function Lib.new(cfg)
 				return api
 			end
 
+			for _, name in ipairs({ "Toggle", "Slider", "Dropdown", "MultiDropdown", "Button", "Textbox", "Keybind", "Label", "Paragraph", "Divider" }) do
+				sec[name] = safe(sec[name])
+			end
+
+			elementCount = elementCount + 1
 			return sec
 		end
 
@@ -1289,6 +1293,13 @@ function Lib.new(cfg)
 					Size = UDim2.fromOffset(math.max(tab.button.AbsoluteSize.X - 24, 12), 2),
 				})
 			end
+			task.delay(0.05, function()
+				if destroyed or not tab.list.Parent then return end
+				local h = tab.list.AbsoluteSize.Y
+				if h > 0 then
+					tab.content.CanvasSize = UDim2.fromOffset(0, h + PAD * 2)
+				end
+			end)
 		end
 
 		return tab
@@ -1345,6 +1356,21 @@ function Lib.new(cfg)
 		end
 	end
 
+	function obj:Debug()
+		local lines = {}
+		table.insert(lines, "tabs " .. #tabs)
+		table.insert(lines, "sections " .. elementCount)
+		if activeTab then
+			table.insert(lines, "rows " .. #activeTab.list:GetChildren())
+			table.insert(lines, "canvas " .. math.floor(activeTab.content.CanvasSize.Y.Offset))
+			table.insert(lines, "listH " .. math.floor(activeTab.list.AbsoluteSize.Y))
+			table.insert(lines, "contentH " .. math.floor(activeTab.content.AbsoluteSize.Y))
+		end
+		table.insert(lines, "vp " .. math.floor(viewport().X) .. "x" .. math.floor(viewport().Y))
+		table.insert(lines, "scale " .. string.format("%.2f", scale.Scale))
+		obj:Notify({ Title = "Debug", Text = table.concat(lines, " · "), Duration = 10 })
+	end
+
 	function obj:Notify(o)
 		o = o or {}
 		if type(o) == "string" then o = { Text = o } end
@@ -1352,6 +1378,7 @@ function Lib.new(cfg)
 		notifyIndex = notifyIndex + 1
 		local toast = new("Frame", {
 			Size = UDim2.new(1, 0, 0, 0),
+			AutomaticSize = Enum.AutomaticSize.Y,
 			BackgroundColor3 = C.Surface,
 			BackgroundTransparency = 1,
 			BorderSizePixel = 0,
@@ -1361,8 +1388,7 @@ function Lib.new(cfg)
 		corner(toast, 12)
 		stroke(toast)
 		padding(toast, 12, 12, 12, 12)
-		local tLayout = new("UIListLayout", { Padding = UDim.new(0, 4), SortOrder = Enum.SortOrder.LayoutOrder }, toast)
-		trackHeight(toast, tLayout, 24)
+		new("UIListLayout", { Padding = UDim.new(0, 4), SortOrder = Enum.SortOrder.LayoutOrder }, toast)
 
 		label(toast, {
 			Text = o.Title or "Notice",
@@ -1371,14 +1397,15 @@ function Lib.new(cfg)
 			Size = UDim2.new(1, 0, 0, 16),
 			LayoutOrder = 1,
 		})
-		local bodyLabel = label(toast, {
+		label(toast, {
+			Text = o.Text or "",
 			TextSize = 11,
 			TextColor3 = C.Dim,
 			TextWrapped = true,
-			LayoutOrder = 2,
+			AutomaticSize = Enum.AutomaticSize.Y,
 			Size = UDim2.new(1, 0, 0, 14),
+			LayoutOrder = 2,
 		})
-		autoText(bodyLabel, o.Text or "", 11, F_REG)
 
 		local us = new("UIScale", { Scale = 0.94 }, toast)
 		tween(us, DUR.open, { Scale = 1 })
@@ -1400,6 +1427,7 @@ function Lib.new(cfg)
 			AnchorPoint = Vector2.new(0.5, 0.5),
 			Position = UDim2.fromScale(0.5, 0.5),
 			Size = UDim2.fromOffset(300, 0),
+			AutomaticSize = Enum.AutomaticSize.Y,
 			BackgroundColor3 = C.Surface,
 			BackgroundTransparency = 1,
 			BorderSizePixel = 0,
@@ -1410,18 +1438,18 @@ function Lib.new(cfg)
 		padding(card, 20, 20, 20, 20)
 
 		local us = new("UIScale", { Scale = 0.94 }, card)
-		local cardLayout = new("UIListLayout", { Padding = UDim.new(0, 12), SortOrder = Enum.SortOrder.LayoutOrder }, card)
-		trackHeight(card, cardLayout, 40)
+		new("UIListLayout", { Padding = UDim.new(0, 12), SortOrder = Enum.SortOrder.LayoutOrder }, card)
 
 		label(card, { Text = o.Title or "Confirm", Font = F_BOLD, TextSize = 17, Size = UDim2.new(1, 0, 0, 20), LayoutOrder = 1 })
-		local textLabel = label(card, {
+		label(card, {
+			Text = o.Text or "",
 			TextSize = 13,
 			TextColor3 = C.Dim,
 			TextWrapped = true,
-			LayoutOrder = 2,
+			AutomaticSize = Enum.AutomaticSize.Y,
 			Size = UDim2.new(1, 0, 0, 14),
+			LayoutOrder = 2,
 		})
-		autoText(textLabel, o.Text or "", 13, F_REG)
 
 		local rowFrame = new("Frame", {
 			Size = UDim2.new(1, 0, 0, HIT),
@@ -1527,9 +1555,14 @@ function Lib.new(cfg)
 
 	function obj:Tab(tabData)
 		tabData = tabData or {}
-		local tab = makeTab(tabData)
+		local ok, tab = pcall(makeTab, tabData)
+		if not ok or not tab then
+			report("Tab", tab)
+			return nil
+		end
 		table.insert(tabs, tab)
-		addTabButton(tab)
+		local okBtn, err = pcall(addTabButton, tab)
+		if not okBtn then report("TabButton", err) end
 		if #tabs == 1 then
 			task.defer(function() if tab.button then tab:Select() end end)
 		end
@@ -1582,9 +1615,6 @@ function Lib.new(cfg)
 		end))
 	end
 
-	-- ============================================================
-	-- HOTKEY
-	-- ============================================================
 	track(UserInputService.InputBegan:Connect(function(input, processed)
 		if processed then return end
 		if UserInputService:GetFocusedTextBox() then return end
@@ -1594,9 +1624,6 @@ function Lib.new(cfg)
 	track(header.Minimize.Activated:Connect(function() obj:Minimize() end))
 	track(header.Close.Activated:Connect(function() close() end))
 
-	-- ============================================================
-	-- INIT
-	-- ============================================================
 	lastInput = UserInputService.LastInputType
 	applyLayout()
 	task.defer(function()
