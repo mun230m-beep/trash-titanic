@@ -9,7 +9,11 @@ local Library = {
     windows = {},
     _configControls = {},
     ConfigFolder = "NOVA/Configs",
-    Version = "3.1.0",
+    Version = "3.2.0",
+    ActiveConfig = "default",
+    AutoSaveEnabled = false,
+    AutoSaveInterval = 60,
+    _autoSaveThread = nil,
 }
 
 -- Pure Black base theme with crisp UIStrokes. Only Accent is customizable.
@@ -260,20 +264,21 @@ end
 
 
 -- ==========================================
--- CONFIG SYSTEM (Persistent Flags + Accent)
--- Uses executor file APIs when available:
--- makefolder, isfolder, writefile, readfile, listfiles, delfile.
+-- CONFIG SYSTEM (Persistent Flags + AutoSave + AutoLoad)
 -- ==========================================
 
 local CONFIG_UI_FLAGS = {
     __NOVA_ConfigName = true,
     __NOVA_ConfigSelected = true,
+    __NOVA_AutoSaveToggle = true,
+    __NOVA_AutoLoadToggle = true,
 }
 
-local function registerConfigControl(flag, getter, setter)
+local function registerConfigControl(flag, getter, setter, defaultVal)
     Library._configControls[flag] = {
         Get = getter,
         Set = setter,
+        Default = defaultVal,
     }
 end
 
@@ -412,17 +417,8 @@ local function ensureConfigDirectory(folder)
         end
         if not exists then
             local ok, err = pcall(makefolderFn, current)
-            if not ok then
-                -- Some file APIs do not expose isfolder; an existing folder may
-                -- report an error when makefolder is called again.
-                if not isfolderFn then
-                    local probe = getFileApi("isfile")
-                    if not probe then
-                        -- Continue; writefile will return the definitive error.
-                    end
-                else
-                    return false, tostring(err)
-                end
+            if not ok and isfolderFn then
+                return false, tostring(err)
             end
         end
     end
@@ -458,7 +454,9 @@ function Library:GetConfigs()
     local results = {}
     for _, filePath in ipairs(files) do
         local fileName = tostring(filePath):match("([^/\\]+)%.json$")
-        if fileName then table.insert(results, fileName) end
+        if fileName and not fileName:find("^__") then
+            table.insert(results, fileName)
+        end
     end
     table.sort(results, function(a, b) return string.lower(a) < string.lower(b) end)
     return results
@@ -476,9 +474,10 @@ end
 function Library:SaveConfig(name)
     local writefileFn = getFileApi("writefile")
     if not writefileFn then
-        return false, "writefile is not available; persistent configs require executor file support"
+        return false, "writefile is not available"
     end
 
+    name = name or self.ActiveConfig or "default"
     local path, pathError = getConfigPath(name)
     if not path then return false, pathError end
 
@@ -503,7 +502,7 @@ function Library:SaveConfig(name)
 
     local payload = {
         Format = "NOVA_CONFIG",
-        Version = self.Version or "3.1.0",
+        Version = self.Version or "3.2.0",
         SavedAt = os.date("!%Y-%m-%dT%H:%M:%SZ"),
         Accent = Theme.Accent,
         Flags = flagsToSave,
@@ -520,6 +519,8 @@ function Library:SaveConfig(name)
     if not writeOk then
         return false, "Config write failed: " .. tostring(writeError)
     end
+
+    self.ActiveConfig = sanitizeConfigName(name)
     return true, path
 end
 
@@ -527,9 +528,10 @@ function Library:LoadConfig(name, options)
     options = options or {}
     local readfileFn = getFileApi("readfile")
     if not readfileFn then
-        return false, "readfile is not available; persistent configs require executor file support"
+        return false, "readfile is not available"
     end
 
+    name = name or self.ActiveConfig or "default"
     local path, pathError = getConfigPath(name)
     if not path then return false, pathError end
 
@@ -568,6 +570,7 @@ function Library:LoadConfig(name, options)
         end
     end
 
+    self.ActiveConfig = sanitizeConfigName(name)
     return true, {Loaded = loaded, Failed = failed, Path = path}
 end
 
@@ -585,76 +588,292 @@ function Library:DeleteConfig(name)
     end
     local ok, err = pcall(delfileFn, path)
     if not ok then return false, tostring(err) end
+    
+    if self:GetAutoLoadConfig() == sanitizeConfigName(name) then
+        self:SetAutoLoadConfig(nil)
+    end
     return true
 end
 
+-- ==========================================
+-- AUTO SAVE & AUTO LOAD ENGINE
+-- ==========================================
+function Library:SetAutoLoadConfig(name)
+    local writefileFn = getFileApi("writefile")
+    local delfileFn = getFileApi("delfile")
+    local path = self.ConfigFolder .. "/__autoload.txt"
+    ensureConfigDirectory(self.ConfigFolder)
+
+    if not name or name == "" then
+        local isfileFn = getFileApi("isfile")
+        if isfileFn and isfileFn(path) and delfileFn then
+            pcall(delfileFn, path)
+        end
+        return true
+    end
+
+    if writefileFn then
+        local safe = sanitizeConfigName(name)
+        local ok = pcall(writefileFn, path, safe)
+        return ok
+    end
+    return false
+end
+
+function Library:GetAutoLoadConfig()
+    local readfileFn = getFileApi("readfile")
+    local isfileFn = getFileApi("isfile")
+    local path = self.ConfigFolder .. "/__autoload.txt"
+    if isfileFn and isfileFn(path) and readfileFn then
+        local ok, data = pcall(readfileFn, path)
+        if ok and data and data ~= "" then
+            return tostring(data):gsub("%s+", "")
+        end
+    end
+    return nil
+end
+
+function Library:AutoLoad()
+    local target = self:GetAutoLoadConfig()
+    if target and target ~= "" and self:ConfigExists(target) then
+        return self:LoadConfig(target)
+    end
+    return false, "No autoload config set or file missing"
+end
+
+function Library:EnableAutoSave(interval, configName)
+    self.AutoSaveInterval = math.max(tonumber(interval) or 60, 5)
+    self.AutoSaveEnabled = true
+    if configName then self.ActiveConfig = sanitizeConfigName(configName) end
+
+    if self._autoSaveThread then
+        task.cancel(self._autoSaveThread)
+    end
+
+    self._autoSaveThread = task.spawn(function()
+        while self.AutoSaveEnabled do
+            task.wait(self.AutoSaveInterval)
+            if self.AutoSaveEnabled and self.ActiveConfig then
+                pcall(function()
+                    self:SaveConfig(self.ActiveConfig)
+                end)
+            end
+        end
+    end)
+    return true
+end
+
+function Library:DisableAutoSave()
+    self.AutoSaveEnabled = false
+    if self._autoSaveThread then
+        task.cancel(self._autoSaveThread)
+        self._autoSaveThread = nil
+    end
+end
+
+-- Reset all components to initial defaults
+function Library:ResetToDefaults(fireCallbacks)
+    fireCallbacks = fireCallbacks == true
+    for flag, control in pairs(self._configControls) do
+        if not CONFIG_UI_FLAGS[flag] and control.Default ~= nil and type(control.Set) == "function" then
+            pcall(control.Set, control.Default, fireCallbacks)
+        end
+    end
+    self:ResetAccent()
+end
+
+-- Export/Import to clipboard
+function Library:ExportConfigToClipboard(name)
+    local path, pathError = getConfigPath(name or self.ActiveConfig)
+    if not path then return false, pathError end
+    local readfileFn = getFileApi("readfile")
+    local setclipFn = getFileApi("setclipboard") or getFileApi("toclipboard")
+    if not readfileFn or not setclipFn then
+        return false, "Clipboard or readfile API not supported"
+    end
+    local ok, content = pcall(readfileFn, path)
+    if ok and content then
+        setclipFn(content)
+        return true
+    end
+    return false, "Failed to export config"
+end
+
+function Library:ImportConfigFromClipboard(name)
+    local writefileFn = getFileApi("writefile")
+    local getclipFn = getFileApi("getclipboard")
+    if not writefileFn or not getclipFn then
+        return false, "Clipboard or writefile API not supported"
+    end
+    local path, pathError = getConfigPath(name or "imported")
+    if not path then return false, pathError end
+
+    local clipData = getclipFn()
+    if not clipData or clipData == "" then return false, "Clipboard is empty" end
+
+    local decodeOk, payload = pcall(function()
+        return HttpService:JSONDecode(clipData)
+    end)
+    if not decodeOk or type(payload) ~= "table" or payload.Format ~= "NOVA_CONFIG" then
+        return false, "Invalid NOVA Config data in clipboard"
+    end
+
+    ensureConfigDirectory(self.ConfigFolder)
+    local ok = pcall(writefileFn, path, clipData)
+    if ok then
+        return self:LoadConfig(name or "imported")
+    end
+    return false, "Write failed"
+end
+
+-- Save when game closes
+pcall(function()
+    game:BindToClose(function()
+        if Library.AutoSaveEnabled and Library.ActiveConfig then
+            pcall(function()
+                Library:SaveConfig(Library.ActiveConfig)
+            end)
+        end
+    end)
+end)
+
+-- ==========================================
+-- CREATE CONFIG SECTION UI
+-- ==========================================
 function Library:CreateConfigSection(window, options)
     options = options or {}
     assert(window and type(window.Section) == "function", "CreateConfigSection expects a NOVA Window")
-    local section = window:Section(options.Title or "Configs", options.Expanded == true)
+    local section = window:Section(options.Title or "Configurations", options.Expanded == true)
     local defaultName = tostring(options.DefaultName or "default")
+
+    local activeLabel = section:Label("Active Config: " .. tostring(self.ActiveConfig or "None"))
 
     local nameBox = section:Box("Config name", {
         flag = "__NOVA_ConfigName",
         Type = "string",
         Default = defaultName,
-        Placeholder = "Enter config name...",
+        Placeholder = "Enter name...",
     })
 
     local selector = section:Dropdown("Saved configs", {
         flag = "__NOVA_ConfigSelected",
         Type = "Normal",
         list = self:GetConfigs(),
-        Default = "",
+        Default = self.ActiveConfig or "",
         MaxVisible = 5,
     })
 
     local function refreshList()
         selector:SetOptions(self:GetConfigs())
+        activeLabel:Set("Active Config: " .. tostring(self.ActiveConfig or "None"))
     end
 
-    section:Button("Save config", function()
-        local ok, result = self:SaveConfig(nameBox:Get())
+    section:Button("Save / Overwrite", function()
+        local target = nameBox:Get()
+        if target == "" then target = selector:Get() end
+        local ok, result = self:SaveConfig(target)
         if ok then
             refreshList()
-            selector:Set(nameBox:Get())
-            self:Notify("Config", "Saved: " .. tostring(nameBox:Get()), 2, "success")
+            selector:Set(target)
+            self:Notify("Config", "Successfully saved: " .. tostring(target), 2, "success")
         else
             self:Notify("Config", tostring(result), 4, "error")
         end
     end)
 
-    section:Button("Load selected config", function()
+    section:Button("Load Selected Config", function()
         local selected = selector:Get()
         if selected == "" then selected = nameBox:Get() end
         local ok, result = self:LoadConfig(selected)
         if ok then
-            self:Notify("Config", "Loaded: " .. tostring(selected), 2, "success")
+            refreshList()
+            self:Notify("Config", "Loaded config: " .. tostring(selected), 2, "success")
         else
             self:Notify("Config", tostring(result), 4, "error")
         end
     end)
 
-    section:Button("Delete selected config", function()
+    section:Button("Delete Selected Config", function()
         local selected = selector:Get()
         if selected == "" then selected = nameBox:Get() end
         local ok, result = self:DeleteConfig(selected)
         refreshList()
         if ok then
             selector:Set("")
-            self:Notify("Config", "Deleted: " .. tostring(selected), 2, "warning")
+            self:Notify("Config", "Deleted config: " .. tostring(selected), 2, "warning")
         else
             self:Notify("Config", tostring(result), 4, "error")
         end
     end)
 
-    section:Button("Refresh config list", refreshList)
+    section:Separator("Automation")
 
-    if options.AutoLoad then
-        local autoName = options.AutoLoad == true and "default" or tostring(options.AutoLoad)
-        local ok, result = self:LoadConfig(autoName)
-        if not ok and options.NotifyAutoLoadError then
-            self:Notify("Config", tostring(result), 4, "warning")
+    section:Toggle("Auto-Save on Changes", {
+        flag = "__NOVA_AutoSaveToggle",
+        Default = self.AutoSaveEnabled,
+    }, function(state)
+        if state then
+            local target = selector:Get()
+            if target == "" then target = nameBox:Get() end
+            self:EnableAutoSave(30, target)
+            self:Notify("Auto-Save", "Auto-Save enabled (Every 30s)", 2, "success")
+        else
+            self:DisableAutoSave()
+            self:Notify("Auto-Save", "Auto-Save disabled", 2, "info")
+        end
+    end)
+
+    local currentAuto = self:GetAutoLoadConfig()
+    section:Toggle("Set as Auto-Load Config", {
+        flag = "__NOVA_AutoLoadToggle",
+        Default = currentAuto ~= nil and currentAuto == (selector:Get() ~= "" and selector:Get() or nameBox:Get()),
+    }, function(state)
+        local target = selector:Get()
+        if target == "" then target = nameBox:Get() end
+        if state then
+            self:SetAutoLoadConfig(target)
+            self:Notify("Auto-Load", "Set '" .. tostring(target) .. "' as Auto-Load", 2, "success")
+        else
+            self:SetAutoLoadConfig(nil)
+            self:Notify("Auto-Load", "Removed Auto-Load config", 2, "warning")
+        end
+    end)
+
+    section:Separator("Tools & Sharing")
+
+    section:Button("Copy to Clipboard (Export)", function()
+        local target = selector:Get()
+        if target == "" then target = nameBox:Get() end
+        local ok, err = self:ExportConfigToClipboard(target)
+        if ok then
+            self:Notify("Export", "Config copied to clipboard!", 2, "success")
+        else
+            self:Notify("Export", tostring(err), 3, "error")
+        end
+    end)
+
+    section:Button("Import from Clipboard", function()
+        local target = nameBox:Get()
+        local ok, err = self:ImportConfigFromClipboard(target)
+        if ok then
+            refreshList()
+            self:Notify("Import", "Config successfully imported and loaded!", 2, "success")
+        else
+            self:Notify("Import", tostring(err), 3, "error")
+        end
+    end)
+
+    section:Button("Reset to Default Settings", function()
+        self:ResetToDefaults(true)
+        self:Notify("Settings", "All settings reset to defaults.", 2, "info")
+    end)
+
+    -- Auto Load if designated in files
+    if options.AutoLoad ~= false then
+        local loaded, err = self:AutoLoad()
+        if loaded then
+            refreshList()
+            self:Notify("Auto-Load", "Loaded default config: " .. tostring(self.ActiveConfig), 2, "info")
         end
     end
 
@@ -728,7 +947,6 @@ function Library:Notify(titleOrOptions, message, duration, kind, customIcon)
     duration = math.clamp(tonumber(duration) or 3, 1, 15)
     local typeName = tostring(kind or "info"):lower()
 
-    -- Auto-detect type from title if kind wasn't explicitly passed
     if kind == nil then
         local lowerTitle = title:lower()
         if lowerTitle:find("success") or lowerTitle:find("done") then
@@ -938,7 +1156,6 @@ function Library:CreateWindow(title, options)
     titleLabel.Position = UDim2.fromOffset(26, 0)
     titleLabel.Size = UDim2.new(1, -30, 1, 0)
 
-    -- Quick Accent Color cycler button in Header
     local themeButton = makeButton(header, "🎨", UDim2.fromOffset(24, 24))
     themeButton.Name = "AccentSwitch"
     themeButton.Position = UDim2.new(1, -89, 0, 8)
@@ -963,7 +1180,6 @@ function Library:CreateWindow(title, options)
     })
     themeProperty(accentLine, "BackgroundColor3", "Accent")
 
-    -- Quick Accent Bar (slides down under header when clicking 🎨)
     local quickAccentBar = create("Frame", {
         Name = "QuickAccentBar",
         BackgroundColor3 = Theme.Panel,
@@ -1334,7 +1550,7 @@ function Library:CreateWindow(title, options)
         section:_refresh(false)
 
         -- ==========================================
-        -- ELEMENTS: Label, Paragraph, Separator, Image
+        -- ELEMENTS
         -- ==========================================
         function section:Label(text)
             local row = self:_row(28, "Label")
@@ -1457,9 +1673,6 @@ function Library:CreateWindow(title, options)
             return image
         end
 
-        -- ==========================================
-        -- ELEMENT: Button
-        -- ==========================================
         function section:Button(text, callback)
             local row = self:_row(36, "Button")
             row.BackgroundTransparency = 1
@@ -1484,9 +1697,6 @@ function Library:CreateWindow(title, options)
             return button
         end
 
-        -- ==========================================
-        -- ELEMENT: Toggle (Enhanced Capsule & Stroke)
-        -- ==========================================
         function section:Toggle(text, options, callback)
             if type(options) == "function" then
                 callback = options
@@ -1565,14 +1775,12 @@ function Library:CreateWindow(title, options)
             }
             registerConfigControl(flag,
                 function() return location[flag] end,
-                function(value, notify) update(value, notify == true) end
+                function(value, notify) update(value, notify == true) end,
+                default
             )
             return handle
         end
 
-        -- ==========================================
-        -- ELEMENT: Slider (Precise + Manual + Step Buttons)
-        -- ==========================================
         function section:Slider(text, options, callback)
             options = options or {}
             local flag = getFlag(options)
@@ -1718,14 +1926,12 @@ function Library:CreateWindow(title, options)
             }
             registerConfigControl(flag,
                 function() return location[flag] end,
-                function(value, notify) setValue(value, notify == true) end
+                function(value, notify) setValue(value, notify == true) end,
+                default
             )
             return handle
         end
 
-        -- ==========================================
-        -- ELEMENT: Box (TextBox)
-        -- ==========================================
         function section:Box(text, options, callback)
             options = options or {}
             local flag = getFlag(options)
@@ -1799,14 +2005,12 @@ function Library:CreateWindow(title, options)
             }
             registerConfigControl(flag,
                 function() return location[flag] end,
-                function(value, notify) setBoxValue(value, notify == true) end
+                function(value, notify) setBoxValue(value, notify == true) end,
+                default
             )
             return handle
         end
 
-        -- ==========================================
-        -- ELEMENT: Advanced Dropdown (Search + Multi + Interactive Add/Remove UI)
-        -- ==========================================
         function section:Dropdown(text, options, callback)
             options = options or {}
             local flag = getFlag(options)
@@ -1851,7 +2055,6 @@ function Library:CreateWindow(title, options)
             selectedButton.TextSize = 11
             selectedButton.TextTruncate = Enum.TextTruncate.AtEnd
 
-            -- Search Box
             local searchBox = create("TextBox", {
                 BackgroundColor3 = Theme.Element,
                 BorderSizePixel = 0,
@@ -1869,7 +2072,6 @@ function Library:CreateWindow(title, options)
             corner(searchBox, 5)
             themeProperty(outline(searchBox, Theme.StrokeSoft, 0, 1), "Color", "StrokeSoft")
 
-            -- Interactive Option Manager Bar (Add / Remove options directly from UI!)
             local manageBar = create("Frame", {
                 BackgroundTransparency = 1,
                 Position = UDim2.new(0, 6, 0, 74),
@@ -1913,7 +2115,6 @@ function Library:CreateWindow(title, options)
                 clearBtn.TextSize = 10
             end
 
-            -- Scrolling Options List
             local optionsFrame = create("ScrollingFrame", {
                 Active = true,
                 AutomaticCanvasSize = Enum.AutomaticSize.Y,
@@ -2123,10 +2324,10 @@ function Library:CreateWindow(title, options)
                     else
                         handle:Set(value, notify == true)
                     end
-                end
+                end,
+                multi and cloneArray(options.Default) or (options.Default ~= nil and tostring(options.Default) or "")
             )
 
-            -- Interactive UI Add/Remove connections
             addOptBtn.Activated:Connect(function()
                 if handle:AddOption(customOptionInput.Text) then
                     customOptionInput.Text = ""
@@ -2167,10 +2368,6 @@ function Library:CreateWindow(title, options)
             return handle
         end
 
-        -- ==========================================
-        -- ELEMENT: Advanced Bind / Keybind
-        -- (Supports Keyboard, Mouse Buttons, Wheel, Modifiers + Modes)
-        -- ==========================================
         function section:Bind(text, options, callback)
             if type(options) == "function" then
                 callback = options
@@ -2390,17 +2587,14 @@ function Library:CreateWindow(title, options)
                     else
                         finishListening(value or Enum.KeyCode.Unknown, nil)
                     end
-                end
+                end,
+                {Key = bindData.Key, Modifier = bindData.Modifier, Mode = bindData.Mode}
             )
             return handle
         end
 
         section.Keybind = section.Bind
 
-        -- ==========================================
-        -- ELEMENT: Advanced ColorPicker
-        -- (Interactive SV Box + Hue Slider + Interactive Opacity Slider + RGB/HEX + Presets)
-        -- ==========================================
         function section:ColorPicker(text, options, callback)
             options = options or {}
             local flag = getFlag(options)
@@ -2443,7 +2637,6 @@ function Library:CreateWindow(title, options)
             corner(editor, 6)
             themeProperty(outline(editor, Theme.Stroke, 0, 1), "Color", "Stroke")
 
-            -- 1. Interactive 2D Saturation/Value Box
             local svBox = create("Frame", {
                 BackgroundColor3 = Color3.fromHSV(h, 1, 1),
                 BorderSizePixel = 0,
@@ -2496,7 +2689,6 @@ function Library:CreateWindow(title, options)
             corner(svCursor, 5)
             outline(svCursor, Color3.new(0, 0, 0), 0, 1.5)
 
-            -- 2. Interactive Hue Slider
             local hueTrack = create("Frame", {
                 BackgroundColor3 = Color3.new(1, 1, 1),
                 BorderSizePixel = 0,
@@ -2530,7 +2722,6 @@ function Library:CreateWindow(title, options)
             corner(hueKnob, 6)
             outline(hueKnob, Color3.new(0, 0, 0), 0, 1.2)
 
-            -- 3. Interactive Opacity Slider
             local opacityLabel = makeLabel(editor, "Opacity", 10, Theme.Muted)
             opacityLabel.Position = UDim2.fromOffset(8, 91)
             opacityLabel.Size = UDim2.fromOffset(44, 14)
@@ -2560,7 +2751,6 @@ function Library:CreateWindow(title, options)
             corner(opacityKnob, 6)
             themeProperty(outline(opacityKnob, Theme.Accent, 0, 1.2), "Color", "Accent")
 
-            -- 4. HEX / RGB / Opacity Text Inputs
             local function makeInput(placeholder, pos, size, val)
                 local box = create("TextBox", {
                     BackgroundColor3 = Theme.Element,
@@ -2621,7 +2811,6 @@ function Library:CreateWindow(title, options)
                 syncUI(location[flag].Colour, alpha, notify)
             end
 
-            -- Interactive Dragging for SV, Hue, and Opacity
             local dragSV, dragHue, dragAlpha = false, false, false
 
             local function updateSV(input)
@@ -2699,7 +2888,6 @@ function Library:CreateWindow(title, options)
                 end
             end)
 
-            -- 5. Preset Chips
             local paletteRow = create("Frame", {
                 BackgroundTransparency = 1,
                 Position = UDim2.fromOffset(8, 138),
@@ -2766,7 +2954,8 @@ function Library:CreateWindow(title, options)
                         setColor(value, false)
                     end
                     if notify and callback then callback(location[flag].Colour, location[flag].Opacity) end
-                end
+                end,
+                {Colour = initial, Opacity = opacity}
             )
             return handle
         end
@@ -2810,6 +2999,7 @@ function Library:CreateWindow(title, options)
 end
 
 function Library:Destroy()
+    self:DisableAutoSave()
     for _, window in ipairs(table.clone(self.windows)) do
         window:Destroy()
     end
