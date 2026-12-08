@@ -1,132 +1,153 @@
-local Library = loadstring(game:HttpGet(
-    "https://raw.githubusercontent.com/mun230m-beep/trash-titanic/refs/heads/main/Arena%20ai"
-))()
+-- 1. تحميل المكتبة (ضع رابط مكتبتك هنا)
+local Library = loadstring(game:HttpGet("https://raw.githubusercontent.com/mun230m-beep/trash-titanic/refs/heads/main/Arena%20ai"))()
 
-local Window = Library:CreateWindow("NOVA")
-local Main = Window:Section("Main")
-
-Main:Label("NOVA UI v3.0 - Pure Black / Cyan")
-Main:Paragraph("NOVA v3.0", "Pure black surfaces with crisp UIStroke outlines. Only the Cyan accent changes dynamically while the base stays pure black.", {
-    Lines = 3,
+-- 2. إنشاء النافذة الرئيسية (قسم الإعدادات والكونفق مدمج بداخلها تلقائياً)
+local Window = Library:CreateWindow("NOVA Hub v3.3", {
+    Width = 330,
+    Height = 480,
 })
 
-Main:Button("Show notification", function()
-    Library:Notify("NOVA", "The notification system is working!", 3, "success")
+-- ========================================================
+-- القسم الأول: ميزات اللاعب والتحركات (Main & Movement)
+-- ========================================================
+local Main = Window:Section("Main & Player")
+
+Main:Paragraph("Welcome", "All your toggles, sliders, and colors are automatically saved and restored!")
+
+-- [ Toggle ] زر تفعيل/تعطيل
+Main:Toggle("God Mode", {
+    flag = "GodMode", -- الـ flag هو المعرّف الذي يحفظ قيمته تلقائياً بالكونفق
+    Default = false
+}, function(state)
+    print("God Mode is now:", state)
 end)
 
-Main:Toggle("Example toggle", {flag = "ExampleToggle", Default = true}, function(value)
-    print("Toggle:", value)
+-- [ Slider ] شريط سرعة مع إمكانية تحديد القفزات والوحدة
+Main:Slider("WalkSpeed", {
+    flag = "PlayerSpeed",
+    Min = 16,
+    Max = 200,
+    Default = 16,
+    Step = 1,
+    Suffix = " ws",
+}, function(value)
+    local char = game.Players.LocalPlayer.Character
+    if char and char:FindFirstChild("Humanoid") then
+        char.Humanoid.WalkSpeed = value
+    end
 end)
 
-Main:Slider("Example slider", {
-    flag = "ExampleSlider",
-    Min = 0,
-    Max = 100,
-    Default = 65,
-    Precise = false,
-    Step = 1,
-    Suffix = "%",
-}, function(value)
-    print("Slider:", value)
+Main:Slider("JumpPower", {
+    flag = "PlayerJump",
+    Min = 50,
+    Max = 350,
+    Default = 50,
+    Suffix = " jp",
+}, function(value)
+    local char = game.Players.LocalPlayer.Character
+    if char and char:FindFirstChild("Humanoid") then
+        char.Humanoid.JumpPower = value
+    end
 end)
 
-Main:Box("Player name", {
-    flag = "PlayerName",
-    Type = "string",
-    Default = "Guest",
-    Placeholder = "Type a name...",
-}, function(value)
-    print("Textbox:", value)
+-- [ TextBox / Box ] خانة إدخال نصية
+Main:Box("Target Player Name", {
+    flag = "TargetPlayer",
+    Type = "string",
+    Default = "",
+    Placeholder = "Type username here...",
+}, function(text)
+    print("Target set to:", text)
 end)
 
-local ModeDropdown = Main:Dropdown("Mode", {
-    flag = "Mode",
-    list = {"Classic", "Fast", "Slow", "Custom"},
-    Type = "Normal",
-    Default = "Classic",
-    MaxVisible = 4,
-}, function(value)
-    print("Mode:", value)
+-- [ Button ] زر لتنفيذ أمر فوري
+Main:Button("Teleport to Spawn", function()
+    local char = game.Players.LocalPlayer.Character
+    if char and char:FindFirstChild("HumanoidRootPart") then
+        char.HumanoidRootPart.CFrame = CFrame.new(0, 50, 0)
+        -- إرسال إشعار
+        Library:Notify("Teleport", "Successfully teleported to spawn!", 2, "success")
+    end
 end)
 
-Main:Dropdown("Select tags", {
-    flag = "Tags",
-    list = {"Alpha", "Beta", "Gamma", "Delta"},
-    Type = "Toggle",
-    Default = {"Alpha"},
-}, function(values)
-    print("Selected tags:", table.concat(values, ", "))
+
+-- ========================================================
+-- القسم الثاني: القتال والرؤية (Combat & Visuals)
+-- ========================================================
+local Combat = Window:Section("Combat & Visuals")
+
+-- [ Toggle + ColorPicker ]
+Combat:Toggle("Enable ESP Box", {flag = "EspToggle", Default = true}, function(state)
+    print("ESP Enabled:", state)
 end)
 
-Main:Bind("Toggle demo notification", {
-    flag = "DemoBind",
-    Default = "RightControl",
-    Mode = "Toggle", -- Toggle / Hold / Always (supports Mouse, Wheel & Shift/Ctrl combos)
-}, function(state)
-    Library:Notify("Bind", "The bound key was triggered! State: " .. tostring(state), 2, "info")
+Combat:ColorPicker("ESP Color", {
+    flag = "EspColor",
+    Default = Color3.fromRGB(255, 0, 85),
+    Opacity = 0.85,
+}, function(color, opacity)
+    print("ESP Color changed:", color, "Opacity:", opacity)
 end)
 
-Main:ColorPicker("Accent sample", {
-    flag = "Picker",
-    Default = Color3.fromRGB(0, 208, 255),
-    Opacity = 0.85,
-}, function(color, opacity)
-    print("Color:", color, "Opacity:", opacity)
+-- [ Dropdown - Normal ] اختيار مفرد
+Combat:Dropdown("Aimbot Target Part", {
+    flag = "AimPart",
+    list = {"Head", "HumanoidRootPart", "Torso", "Random"},
+    Default = "Head",
+    MaxVisible = 4,
+}, function(selected)
+    print("Aimbot targeting:", selected)
 end)
 
-Main:Separator("Dropdown Runtime")
-
-Main:Button("Add dropdown option", function()
-    ModeDropdown:AddOption("Added at runtime")
-    Library:Notify("Dropdown", "A new option was added.", 2, "success")
+-- [ Dropdown - Multi / Toggle ] اختيار متعدد
+Combat:Dropdown("Target Teams", {
+    flag = "TargetTeams",
+    Type = "Toggle", -- تفعيل نظام التحديد المتعدد
+    list = {"Red Team", "Blue Team", "Guards", "Criminals"},
+    Default = {"Red Team", "Criminals"},
+}, function(selectedList)
+    print("Selected teams:", table.concat(selectedList, ", "))
 end)
 
-Main:Button("Remove dropdown option", function()
-    ModeDropdown:RemoveOption("Added at runtime")
-    Library:Notify("Dropdown", "The runtime option was removed.", 2, "warning")
+-- [ Keybind / Bind ] اختصارات كيبورد وماوس مع تحديد النمط
+Combat:Bind("Aimbot Keybind", {
+    flag = "AimKey",
+    Default = "MouseButton2", -- الزر الأيمن للماوس
+    Mode = "Hold",            -- Hold (أثناء الضغط) / Toggle (تبديل) / Always (دائماً)
+}, function(active)
+    if active then
+        print("Aimbot is ACTIVE")
+    else
+        print("Aimbot is INACTIVE")
+    end
 end)
 
--- قسم خاص لتغيير ألوان المكتبة (الـ Accent فقط مع بقاء الواجهة سوداء)
-local ThemeSection = Window:Section("Theme & UI Settings")
 
-ThemeSection:Dropdown("Accent Preset", {
-    flag = "ThemePreset",
-    list = {"Cyan", "Sky", "Blue", "Purple", "Pink", "Red", "Orange", "Green", "White"},
-    Default = "Cyan",
-}, function(presetName)
-    Library:SetPreset(presetName)
-    Library:Notify("Theme", "Accent preset changed to " .. tostring(presetName), 2, "info")
+-- ========================================================
+-- القسم الثالث: الأدوات والتنبيهات (Utilities)
+-- ========================================================
+local Extra = Window:Section("Utilities & Testing")
+
+Extra:Separator("Notifications Test")
+
+Extra:Button("Show Success Notification", function()
+    Library:Notify("Success", "Your action was completed successfully!", 3, "success")
 end)
 
-ThemeSection:ColorPicker("Custom Accent Color", {
-    flag = "CustomAccent",
-    Default = Library:GetAccentColor(),
-    Opacity = 1,
-}, function(color)
-    Library:SetAccentColor(color)
+Extra:Button("Show Warning Notification", function()
+    Library:Notify("Warning", "Low health warning!", 3, "warning")
 end)
 
-ThemeSection:Button("Reset to Default Cyan", function()
-    Library:ResetAccent()
-    Library:Notify("Theme", "Accent reset to default Cyan.", 2, "success")
+Extra:Button("Show Error Notification", function()
+    Library:Notify("Error", "Failed to connect to the server!", 3, "error")
 end)
 
-ThemeSection:Bind("Toggle UI Visibility", {
-    flag = "ToggleUIKey",
-    Default = "RightShift",
-}, function()
-    Window:Toggle()
+Extra:Separator("Flags Check")
+
+Extra:Button("Print All Saved Flags (F9)", function()
+    print("--- ALL CURRENT FLAGS ---")
+    for flag, value in pairs(Library.flags) do
+        print(flag, "=>", value)
+    end
+    Library:Notify("Debug", "Printed all flags to Console (Press F9)", 2, "info")
 end)
-
-local Extra = Window:Section("Extra elements")
-Extra:Paragraph("Extra Elements", "Paragraphs, labeled separators, and images are supported. Existing scripts remain 100% compatible.", {
-    Lines = 3,
-})
-Extra:Separator("Preview Image")
--- Replace the asset id with an image you own or are allowed to use.
-Extra:Image("rbxassetid://0", {
-    Height = 90,
-    ScaleType = Enum.ScaleType.Fit,
-    Caption = "NOVA UI v3.0 Image Element",
-})
-
