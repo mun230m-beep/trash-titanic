@@ -2,11 +2,14 @@ local Players = game:GetService("Players")
 local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 local RunService = game:GetService("RunService")
+local HttpService = game:GetService("HttpService")
 
 local Library = {
     flags = {},
     windows = {},
-    Version = "3.0.0",
+    _configControls = {},
+    ConfigFolder = "NOVA/Configs",
+    Version = "3.1.0",
 }
 
 -- Pure Black base theme with crisp UIStrokes. Only Accent is customizable.
@@ -254,6 +257,417 @@ function Library:CreateCustomAccent(name, color)
     end
     return false
 end
+
+
+-- ==========================================
+-- CONFIG SYSTEM (Persistent Flags + Accent)
+-- Uses executor file APIs when available:
+-- makefolder, isfolder, writefile, readfile, listfiles, delfile.
+-- ==========================================
+
+local CONFIG_UI_FLAGS = {
+    __NOVA_ConfigName = true,
+    __NOVA_ConfigSelected = true,
+}
+
+local function registerConfigControl(flag, getter, setter)
+    Library._configControls[flag] = {
+        Get = getter,
+        Set = setter,
+    }
+end
+
+local function getFileApi(apiName)
+    local fn
+    pcall(function()
+        if type(getgenv) == "function" then
+            local environment = getgenv()
+            if environment then fn = environment[apiName] end
+        end
+    end)
+    if type(fn) ~= "function" then
+        pcall(function()
+            if type(getfenv) == "function" then
+                local environment = getfenv(0)
+                if environment then fn = environment[apiName] end
+            end
+        end)
+    end
+    if type(fn) ~= "function" then
+        pcall(function()
+            if _G then fn = _G[apiName] end
+        end)
+    end
+    return type(fn) == "function" and fn or nil
+end
+
+local function serializeConfigValue(value, seen)
+    local valueType = typeof(value)
+
+    if valueType == "Color3" then
+        return {
+            __NOVAType = "Color3",
+            R = value.R,
+            G = value.G,
+            B = value.B,
+        }
+    elseif valueType == "EnumItem" then
+        return {
+            __NOVAType = "EnumItem",
+            EnumType = value.EnumType.Name,
+            Name = value.Name,
+        }
+    elseif valueType == "Vector2" then
+        return {__NOVAType = "Vector2", X = value.X, Y = value.Y}
+    elseif valueType == "Vector3" then
+        return {__NOVAType = "Vector3", X = value.X, Y = value.Y, Z = value.Z}
+    elseif valueType == "UDim2" then
+        return {
+            __NOVAType = "UDim2",
+            XScale = value.X.Scale, XOffset = value.X.Offset,
+            YScale = value.Y.Scale, YOffset = value.Y.Offset,
+        }
+    elseif type(value) == "table" then
+        seen = seen or {}
+        if seen[value] then
+            error("Config contains a circular table reference")
+        end
+        seen[value] = true
+
+        local output = {}
+        for key, child in pairs(value) do
+            local keyType = type(key)
+            if keyType == "string" or keyType == "number" then
+                output[key] = serializeConfigValue(child, seen)
+            end
+        end
+        seen[value] = nil
+        return output
+    elseif type(value) == "string" or type(value) == "number" or type(value) == "boolean" then
+        return value
+    elseif value == nil then
+        return nil
+    end
+
+    error("Unsupported config value type: " .. valueType)
+end
+
+local function deserializeConfigValue(value)
+    if type(value) ~= "table" then return value end
+
+    local marker = value.__NOVAType
+    if marker == "Color3" then
+        return Color3.new(
+            math.clamp(tonumber(value.R) or 0, 0, 1),
+            math.clamp(tonumber(value.G) or 0, 0, 1),
+            math.clamp(tonumber(value.B) or 0, 0, 1)
+        )
+    elseif marker == "EnumItem" then
+        local ok, enumItem = pcall(function()
+            return Enum[value.EnumType][value.Name]
+        end)
+        return ok and enumItem or nil
+    elseif marker == "Vector2" then
+        return Vector2.new(tonumber(value.X) or 0, tonumber(value.Y) or 0)
+    elseif marker == "Vector3" then
+        return Vector3.new(tonumber(value.X) or 0, tonumber(value.Y) or 0, tonumber(value.Z) or 0)
+    elseif marker == "UDim2" then
+        return UDim2.new(
+            tonumber(value.XScale) or 0, tonumber(value.XOffset) or 0,
+            tonumber(value.YScale) or 0, tonumber(value.YOffset) or 0
+        )
+    end
+
+    local output = {}
+    for key, child in pairs(value) do
+        output[key] = deserializeConfigValue(child)
+    end
+    return output
+end
+
+local function sanitizeConfigName(name)
+    local clean = tostring(name or "default")
+    clean = clean:gsub("%.json$", "")
+    clean = clean:gsub("[^%w_%- ]", "")
+    clean = clean:gsub("%s+", "_")
+    clean = clean:gsub("^_+", ""):gsub("_+$", "")
+    if clean == "" then return nil end
+    return clean
+end
+
+local function ensureConfigDirectory(folder)
+    local makefolderFn = getFileApi("makefolder")
+    local isfolderFn = getFileApi("isfolder")
+    if not makefolderFn then
+        return false, "makefolder is not available in this environment"
+    end
+
+    local current = ""
+    for part in string.gmatch(folder, "[^/\\]+") do
+        current = current == "" and part or (current .. "/" .. part)
+        local exists = false
+        if isfolderFn then
+            local ok, result = pcall(isfolderFn, current)
+            exists = ok and result == true
+        end
+        if not exists then
+            local ok, err = pcall(makefolderFn, current)
+            if not ok then
+                -- Some file APIs do not expose isfolder; an existing folder may
+                -- report an error when makefolder is called again.
+                if not isfolderFn then
+                    local probe = getFileApi("isfile")
+                    if not probe then
+                        -- Continue; writefile will return the definitive error.
+                    end
+                else
+                    return false, tostring(err)
+                end
+            end
+        end
+    end
+    return true
+end
+
+local function getConfigPath(name)
+    local safeName = sanitizeConfigName(name)
+    if not safeName then return nil, "Invalid config name" end
+    return Library.ConfigFolder .. "/" .. safeName .. ".json"
+end
+
+function Library:SetConfigFolder(folder)
+    local clean = tostring(folder or "NOVA/Configs"):gsub("\\", "/")
+    clean = clean:gsub("[^%w_/%-]", "")
+    clean = clean:gsub("/+", "/"):gsub("^/+", ""):gsub("/+$", "")
+    if clean == "" then return false end
+    self.ConfigFolder = clean
+    return true
+end
+
+function Library:GetConfigs()
+    local listfilesFn = getFileApi("listfiles")
+    if not listfilesFn then
+        return {}, "listfiles is not available in this environment"
+    end
+
+    local ok, files = pcall(listfilesFn, self.ConfigFolder)
+    if not ok or type(files) ~= "table" then
+        return {}, ok and "Unable to list config files" or tostring(files)
+    end
+
+    local results = {}
+    for _, filePath in ipairs(files) do
+        local fileName = tostring(filePath):match("([^/\\]+)%.json$")
+        if fileName then table.insert(results, fileName) end
+    end
+    table.sort(results, function(a, b) return string.lower(a) < string.lower(b) end)
+    return results
+end
+
+function Library:ConfigExists(name)
+    local path, pathError = getConfigPath(name)
+    if not path then return false, pathError end
+    local isfileFn = getFileApi("isfile")
+    if not isfileFn then return false, "isfile is not available in this environment" end
+    local ok, exists = pcall(isfileFn, path)
+    return ok and exists == true
+end
+
+function Library:SaveConfig(name)
+    local writefileFn = getFileApi("writefile")
+    if not writefileFn then
+        return false, "writefile is not available; persistent configs require executor file support"
+    end
+
+    local path, pathError = getConfigPath(name)
+    if not path then return false, pathError end
+
+    local folderOk, folderError = ensureConfigDirectory(self.ConfigFolder)
+    if not folderOk then return false, folderError end
+
+    local flagsToSave = {}
+    for flag, value in pairs(self.flags) do
+        if not CONFIG_UI_FLAGS[flag] then
+            flagsToSave[flag] = value
+        end
+    end
+
+    for flag, control in pairs(self._configControls) do
+        if not CONFIG_UI_FLAGS[flag] and type(control.Get) == "function" then
+            local ok, value = pcall(control.Get)
+            if ok and value ~= nil then
+                flagsToSave[flag] = value
+            end
+        end
+    end
+
+    local payload = {
+        Format = "NOVA_CONFIG",
+        Version = self.Version or "3.1.0",
+        SavedAt = os.date("!%Y-%m-%dT%H:%M:%SZ"),
+        Accent = Theme.Accent,
+        Flags = flagsToSave,
+    }
+
+    local encodedOk, encoded = pcall(function()
+        return HttpService:JSONEncode(serializeConfigValue(payload))
+    end)
+    if not encodedOk then
+        return false, "Config encode failed: " .. tostring(encoded)
+    end
+
+    local writeOk, writeError = pcall(writefileFn, path, encoded)
+    if not writeOk then
+        return false, "Config write failed: " .. tostring(writeError)
+    end
+    return true, path
+end
+
+function Library:LoadConfig(name, options)
+    options = options or {}
+    local readfileFn = getFileApi("readfile")
+    if not readfileFn then
+        return false, "readfile is not available; persistent configs require executor file support"
+    end
+
+    local path, pathError = getConfigPath(name)
+    if not path then return false, pathError end
+
+    local readOk, raw = pcall(readfileFn, path)
+    if not readOk then
+        return false, "Config read failed: " .. tostring(raw)
+    end
+
+    local decodeOk, payload = pcall(function()
+        return deserializeConfigValue(HttpService:JSONDecode(raw))
+    end)
+    if not decodeOk or type(payload) ~= "table" or type(payload.Flags) ~= "table" then
+        return false, "Config file is invalid or has an unsupported format"
+    end
+
+    if typeof(payload.Accent) == "Color3" then
+        self:SetAccentColor(payload.Accent)
+    end
+
+    local fireCallbacks = options.FireCallbacks ~= false
+    local loaded, failed = 0, 0
+    for flag, value in pairs(payload.Flags) do
+        if not CONFIG_UI_FLAGS[flag] then
+            local control = self._configControls[flag]
+            if control and type(control.Set) == "function" then
+                local ok = pcall(control.Set, value, fireCallbacks)
+                if ok then
+                    loaded = loaded + 1
+                else
+                    failed = failed + 1
+                end
+            else
+                self.flags[flag] = value
+                loaded = loaded + 1
+            end
+        end
+    end
+
+    return true, {Loaded = loaded, Failed = failed, Path = path}
+end
+
+function Library:DeleteConfig(name)
+    local delfileFn = getFileApi("delfile")
+    if not delfileFn then
+        return false, "delfile is not available in this environment"
+    end
+    local path, pathError = getConfigPath(name)
+    if not path then return false, pathError end
+
+    local exists, existsError = self:ConfigExists(name)
+    if not exists then
+        return false, existsError or "Config does not exist"
+    end
+    local ok, err = pcall(delfileFn, path)
+    if not ok then return false, tostring(err) end
+    return true
+end
+
+function Library:CreateConfigSection(window, options)
+    options = options or {}
+    assert(window and type(window.Section) == "function", "CreateConfigSection expects a NOVA Window")
+    local section = window:Section(options.Title or "Configs", options.Expanded == true)
+    local defaultName = tostring(options.DefaultName or "default")
+
+    local nameBox = section:Box("Config name", {
+        flag = "__NOVA_ConfigName",
+        Type = "string",
+        Default = defaultName,
+        Placeholder = "Enter config name...",
+    })
+
+    local selector = section:Dropdown("Saved configs", {
+        flag = "__NOVA_ConfigSelected",
+        Type = "Normal",
+        list = self:GetConfigs(),
+        Default = "",
+        MaxVisible = 5,
+    })
+
+    local function refreshList()
+        selector:SetOptions(self:GetConfigs())
+    end
+
+    section:Button("Save config", function()
+        local ok, result = self:SaveConfig(nameBox:Get())
+        if ok then
+            refreshList()
+            selector:Set(nameBox:Get())
+            self:Notify("Config", "Saved: " .. tostring(nameBox:Get()), 2, "success")
+        else
+            self:Notify("Config", tostring(result), 4, "error")
+        end
+    end)
+
+    section:Button("Load selected config", function()
+        local selected = selector:Get()
+        if selected == "" then selected = nameBox:Get() end
+        local ok, result = self:LoadConfig(selected)
+        if ok then
+            self:Notify("Config", "Loaded: " .. tostring(selected), 2, "success")
+        else
+            self:Notify("Config", tostring(result), 4, "error")
+        end
+    end)
+
+    section:Button("Delete selected config", function()
+        local selected = selector:Get()
+        if selected == "" then selected = nameBox:Get() end
+        local ok, result = self:DeleteConfig(selected)
+        refreshList()
+        if ok then
+            selector:Set("")
+            self:Notify("Config", "Deleted: " .. tostring(selected), 2, "warning")
+        else
+            self:Notify("Config", tostring(result), 4, "error")
+        end
+    end)
+
+    section:Button("Refresh config list", refreshList)
+
+    if options.AutoLoad then
+        local autoName = options.AutoLoad == true and "default" or tostring(options.AutoLoad)
+        local ok, result = self:LoadConfig(autoName)
+        if not ok and options.NotifyAutoLoadError then
+            self:Notify("Config", tostring(result), 4, "warning")
+        end
+    end
+
+    return section, {
+        Name = nameBox,
+        Selected = selector,
+        Refresh = refreshList,
+    }
+end
+
+Library.Save = Library.SaveConfig
+Library.Load = Library.LoadConfig
+
 
 -- ==========================================
 -- NOTIFICATION SYSTEM
@@ -1144,11 +1558,16 @@ function Library:CreateWindow(title, options)
                 update(not location[flag], true)
             end)
 
-            return {
-                Set = function(_, value) update(value, false) end,
+            local handle = {
+                Set = function(_, value, notify) update(value, notify == true) end,
                 Get = function() return location[flag] end,
                 Object = row,
             }
+            registerConfigControl(flag,
+                function() return location[flag] end,
+                function(value, notify) update(value, notify == true) end
+            )
+            return handle
         end
 
         -- ==========================================
@@ -1292,11 +1711,16 @@ function Library:CreateWindow(title, options)
             end)
 
             setValue(default, false)
-            return {
-                Set = function(_, value) setValue(value, false) end,
+            local handle = {
+                Set = function(_, value, notify) setValue(value, notify == true) end,
                 Get = function() return location[flag] end,
                 Object = row,
             }
+            registerConfigControl(flag,
+                function() return location[flag] end,
+                function(value, notify) setValue(value, notify == true) end
+            )
+            return handle
         end
 
         -- ==========================================
@@ -1354,14 +1778,30 @@ function Library:CreateWindow(title, options)
                 if callback then callback(value) end
             end)
 
-            return {
-                Set = function(_, value)
-                    box.Text = tostring(value)
-                    location[flag] = value
-                end,
+            local function setBoxValue(value, notify)
+                if valueType == "number" then
+                    value = tonumber(value)
+                    if value == nil then value = tonumber(default) or 0 end
+                    if options.Min ~= nil then value = math.max(value, tonumber(options.Min) or value) end
+                    if options.Max ~= nil then value = math.min(value, tonumber(options.Max) or value) end
+                else
+                    value = tostring(value == nil and "" or value)
+                end
+                box.Text = tostring(value)
+                location[flag] = value
+                if notify and callback then callback(value) end
+            end
+
+            local handle = {
+                Set = function(_, value, notify) setBoxValue(value, notify == true) end,
                 Get = function() return location[flag] end,
                 Object = row,
             }
+            registerConfigControl(flag,
+                function() return location[flag] end,
+                function(value, notify) setBoxValue(value, notify == true) end
+            )
+            return handle
         end
 
         -- ==========================================
@@ -1643,7 +2083,7 @@ function Library:CreateWindow(title, options)
                 return location[flag]
             end
 
-            function handle:Set(value)
+            function handle:Set(value, notify)
                 if multi then
                     location[flag] = cloneArray(value)
                 else
@@ -1651,6 +2091,7 @@ function Library:CreateWindow(title, options)
                 end
                 updateCaption()
                 refreshOptions()
+                if notify and callback then callback(handle:Get()) end
             end
 
             function handle:Clear()
@@ -1664,6 +2105,26 @@ function Library:CreateWindow(title, options)
             function handle:Close() setOpen(false) end
             function handle:Refresh() buildOptions(); updateCaption() end
             handle.Object = row
+
+            registerConfigControl(flag,
+                function()
+                    return {
+                        __NOVAType = "DropdownConfig",
+                        Value = multi and cloneArray(location[flag]) or location[flag],
+                        Options = cloneArray(choices),
+                    }
+                end,
+                function(value, notify)
+                    if type(value) == "table" and value.__NOVAType == "DropdownConfig" then
+                        if type(value.Options) == "table" then
+                            handle:SetOptions(value.Options)
+                        end
+                        handle:Set(value.Value, notify == true)
+                    else
+                        handle:Set(value, notify == true)
+                    end
+                end
+            )
 
             -- Interactive UI Add/Remove connections
             addOptBtn.Activated:Connect(function()
@@ -1896,7 +2357,7 @@ function Library:CreateWindow(title, options)
                 end
             end))
 
-            return {
+            local handle = {
                 Set = function(_, key, modifier)
                     finishListening(key, modifier)
                 end,
@@ -1912,6 +2373,26 @@ function Library:CreateWindow(title, options)
                 GetData = function() return bindData end,
                 Object = row,
             }
+
+            registerConfigControl(flag,
+                function()
+                    return {
+                        __NOVAType = "BindConfig",
+                        Key = bindData.Key,
+                        Modifier = bindData.Modifier,
+                        Mode = bindData.Mode,
+                    }
+                end,
+                function(value)
+                    if type(value) == "table" and value.__NOVAType == "BindConfig" then
+                        finishListening(value.Key or Enum.KeyCode.Unknown, value.Modifier)
+                        if value.Mode then handle:SetMode(value.Mode) end
+                    else
+                        finishListening(value or Enum.KeyCode.Unknown, nil)
+                    end
+                end
+            )
+            return handle
         end
 
         section.Keybind = section.Bind
@@ -2256,14 +2737,38 @@ function Library:CreateWindow(title, options)
                 task.delay(0.05, function() self:_refresh(true) end)
             end)
 
-            return {
-                Set = function(_, color) setColor(color, false) end,
-                SetOpacity = function(_, val) setOpacity(val, false) end,
+            local handle = {
+                Set = function(_, color, alpha, notify)
+                    if typeof(color) == "Color3" then setColor(color, false) end
+                    if alpha ~= nil then setOpacity(alpha, false) end
+                    if notify and callback then callback(location[flag].Colour, location[flag].Opacity) end
+                end,
+                SetOpacity = function(_, val, notify) setOpacity(val, notify == true) end,
                 Get = function() return location[flag].Colour end,
                 GetOpacity = function() return location[flag].Opacity end,
                 GetData = function() return {Colour = location[flag].Colour, Opacity = location[flag].Opacity} end,
                 Object = row,
             }
+
+            registerConfigControl(flag,
+                function()
+                    return {
+                        __NOVAType = "ColorPickerConfig",
+                        Colour = location[flag].Colour,
+                        Opacity = location[flag].Opacity,
+                    }
+                end,
+                function(value, notify)
+                    if type(value) == "table" and value.__NOVAType == "ColorPickerConfig" then
+                        if typeof(value.Colour) == "Color3" then setColor(value.Colour, false) end
+                        if value.Opacity ~= nil then setOpacity(value.Opacity, false) end
+                    elseif typeof(value) == "Color3" then
+                        setColor(value, false)
+                    end
+                    if notify and callback then callback(location[flag].Colour, location[flag].Opacity) end
+                end
+            )
+            return handle
         end
 
         return section
