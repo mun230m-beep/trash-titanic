@@ -1,0 +1,132 @@
+local Library = loadstring(game:HttpGet(
+    "https://raw.githubusercontent.com/mun230m-beep/trash-titanic/refs/heads/main/Arena%20ai"
+))()
+
+local Window = Library:CreateWindow("NOVA")
+local Main = Window:Section("Main")
+
+Main:Label("NOVA UI v3.0 - Pure Black / Cyan")
+Main:Paragraph("NOVA v3.0", "Pure black surfaces with crisp UIStroke outlines. Only the Cyan accent changes dynamically while the base stays pure black.", {
+    Lines = 3,
+})
+
+Main:Button("Show notification", function()
+    Library:Notify("NOVA", "The notification system is working!", 3, "success")
+end)
+
+Main:Toggle("Example toggle", {flag = "ExampleToggle", Default = true}, function(value)
+    print("Toggle:", value)
+end)
+
+Main:Slider("Example slider", {
+    flag = "ExampleSlider",
+    Min = 0,
+    Max = 100,
+    Default = 65,
+    Precise = false,
+    Step = 1,
+    Suffix = "%",
+}, function(value)
+    print("Slider:", value)
+end)
+
+Main:Box("Player name", {
+    flag = "PlayerName",
+    Type = "string",
+    Default = "Guest",
+    Placeholder = "Type a name...",
+}, function(value)
+    print("Textbox:", value)
+end)
+
+local ModeDropdown = Main:Dropdown("Mode", {
+    flag = "Mode",
+    list = {"Classic", "Fast", "Slow", "Custom"},
+    Type = "Normal",
+    Default = "Classic",
+    MaxVisible = 4,
+}, function(value)
+    print("Mode:", value)
+end)
+
+Main:Dropdown("Select tags", {
+    flag = "Tags",
+    list = {"Alpha", "Beta", "Gamma", "Delta"},
+    Type = "Toggle",
+    Default = {"Alpha"},
+}, function(values)
+    print("Selected tags:", table.concat(values, ", "))
+end)
+
+Main:Bind("Toggle demo notification", {
+    flag = "DemoBind",
+    Default = "RightControl",
+    Mode = "Toggle", -- Toggle / Hold / Always (supports Mouse, Wheel & Shift/Ctrl combos)
+}, function(state)
+    Library:Notify("Bind", "The bound key was triggered! State: " .. tostring(state), 2, "info")
+end)
+
+Main:ColorPicker("Accent sample", {
+    flag = "Picker",
+    Default = Color3.fromRGB(0, 208, 255),
+    Opacity = 0.85,
+}, function(color, opacity)
+    print("Color:", color, "Opacity:", opacity)
+end)
+
+Main:Separator("Dropdown Runtime")
+
+Main:Button("Add dropdown option", function()
+    ModeDropdown:AddOption("Added at runtime")
+    Library:Notify("Dropdown", "A new option was added.", 2, "success")
+end)
+
+Main:Button("Remove dropdown option", function()
+    ModeDropdown:RemoveOption("Added at runtime")
+    Library:Notify("Dropdown", "The runtime option was removed.", 2, "warning")
+end)
+
+-- قسم خاص لتغيير ألوان المكتبة (الـ Accent فقط مع بقاء الواجهة سوداء)
+local ThemeSection = Window:Section("Theme & UI Settings")
+
+ThemeSection:Dropdown("Accent Preset", {
+    flag = "ThemePreset",
+    list = {"Cyan", "Sky", "Blue", "Purple", "Pink", "Red", "Orange", "Green", "White"},
+    Default = "Cyan",
+}, function(presetName)
+    Library:SetPreset(presetName)
+    Library:Notify("Theme", "Accent preset changed to " .. tostring(presetName), 2, "info")
+end)
+
+ThemeSection:ColorPicker("Custom Accent Color", {
+    flag = "CustomAccent",
+    Default = Library:GetAccentColor(),
+    Opacity = 1,
+}, function(color)
+    Library:SetAccentColor(color)
+end)
+
+ThemeSection:Button("Reset to Default Cyan", function()
+    Library:ResetAccent()
+    Library:Notify("Theme", "Accent reset to default Cyan.", 2, "success")
+end)
+
+ThemeSection:Bind("Toggle UI Visibility", {
+    flag = "ToggleUIKey",
+    Default = "RightShift",
+}, function()
+    Window:Toggle()
+end)
+
+local Extra = Window:Section("Extra elements")
+Extra:Paragraph("Extra Elements", "Paragraphs, labeled separators, and images are supported. Existing scripts remain 100% compatible.", {
+    Lines = 3,
+})
+Extra:Separator("Preview Image")
+-- Replace the asset id with an image you own or are allowed to use.
+Extra:Image("rbxassetid://0", {
+    Height = 90,
+    ScaleType = Enum.ScaleType.Fit,
+    Caption = "NOVA UI v3.0 Image Element",
+})
+
