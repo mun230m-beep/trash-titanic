@@ -9,7 +9,7 @@ local Library = {
     windows = {},
     _configControls = {},
     ConfigFolder = "NOVA/Configs",
-    Version = "3.3.0",
+    Version = "3.3.1",
     ActiveConfig = "default",
     AutoSaveEnabled = false,
     AutoSaveInterval = 60,
@@ -501,7 +501,7 @@ function Library:SaveConfig(name)
 
     local payload = {
         Format = "NOVA_CONFIG",
-        Version = self.Version or "3.3.0",
+        Version = self.Version or "3.3.1",
         SavedAt = os.date("!%Y-%m-%dT%H:%M:%SZ"),
         Accent = Theme.Accent,
         Flags = flagsToSave,
@@ -1097,6 +1097,7 @@ function Library:CreateWindow(title, options)
         Header = header,
         Sections = {},
         Collapsed = false,
+        _sectionCount = 0,
         _accentBarOpen = false,
         _connections = {},
         _defaultBodyHeight = defaultHeight - 48,
@@ -1234,15 +1235,19 @@ function Library:CreateWindow(title, options)
     end
 
     -- ==========================================
-    -- SECTIONS
+    -- SECTIONS (Managed LayoutOrder)
     -- ==========================================
     function window:Section(sectionTitle, defaultExpanded)
+        self._sectionCount = self._sectionCount + 1
+        local orderIndex = self._sectionCount
+
         local sectionFrame = create("Frame", {
             Name = "Section_" .. tostring(sectionTitle),
             BackgroundColor3 = Theme.Panel,
             BorderSizePixel = 0,
             ClipsDescendants = true,
             Size = UDim2.new(1, 0, 0, 38),
+            LayoutOrder = orderIndex,
             Parent = body,
         })
         corner(sectionFrame, 7)
@@ -2809,10 +2814,11 @@ function Library:CreateWindow(title, options)
     end)
 
     -- ========================================================
-    -- AUTOMATIC BUILT-IN SETTINGS & CONFIGS SECTION GENERATOR
+    -- AUTOMATIC BUILT-IN SETTINGS & CONFIGS (Fixed to Bottom)
     -- ========================================================
     local function buildAutomaticSettings()
         local sec = window:Section("Settings & Configs", false)
+        sec.Frame.LayoutOrder = 999999 -- يضمن بقاءه دائماً في آخر القائمة بالأسفل
         
         sec:Separator("Theme Accent")
         sec:Dropdown("Preset Accent", {
@@ -2966,7 +2972,6 @@ function Library:CreateWindow(title, options)
         buildAutomaticSettings()
     end
 
-    -- Automatically restore last saved settings asynchronously
     task.defer(function()
         local loaded, res = self:AutoLoad()
         if loaded then
