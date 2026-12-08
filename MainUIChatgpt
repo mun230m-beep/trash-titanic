@@ -1,1511 +1,1194 @@
 --[[
-    NOVA UI Library v2.1
-    Black / Cyan theme, runtime accent customization, responsive panels,
-    searchable + dynamic dropdowns, notifications, advanced color picker,
-    RGB/HEX/opacity, sliders, binds, and additional UI elements.
+    NOVA UI v3.2 - Trash Titanic integration + Config Manager
+    Uses the user's Arena ai UI library and preserves its public API.
 
-    API compatibility:
-        local Library = loadstring(game:HttpGet("RAW_SOURCE_URL"))()
-        local Window = Library:CreateWindow("NOVA")
-        local Section = Window:Section("Main")
-        Section:Button("Button", function() print("Clicked") end)
-
-    This source returns the Library table. Use only in a client environment
-    that supports the loader functions you choose to use.
+    Load this script in an environment that supports loadstring + HttpGet
+    and the game-specific APIs already used by the original script.
 ]]
 
+--==============================================================
+-- UI LIBRARY + SERVICES
+--==============================================================
+local LIBRARY_URL = "https://raw.githubusercontent.com/mun230m-beep/trash-titanic/refs/heads/main/Arena%20ai"
+local Library = loadstring(game:HttpGet(LIBRARY_URL))()
+
 local Players = game:GetService("Players")
-local TweenService = game:GetService("TweenService")
-local UserInputService = game:GetService("UserInputService")
+local UIS = game:GetService("UserInputService")
+local RS = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local VirtualUser = game:GetService("VirtualUser")
+local LP = Players.LocalPlayer
+local PlayerGui = LP:WaitForChild("PlayerGui")
 
-local Library = {
-    flags = {},
-    windows = {},
-    Version = "2.1.0",
-}
+local Window = Library:CreateWindow("NOVA | Trash Titanic", {
+    Width = 350,
+    Height = 520,
+})
 
--- The base interface stays black. Only Accent is user-customizable.
-local Theme = {
-    Background = Color3.fromRGB(4, 4, 4),
-    Header = Color3.fromRGB(7, 7, 7),
-    Panel = Color3.fromRGB(9, 9, 9),
-    Panel2 = Color3.fromRGB(12, 12, 12),
-    Element = Color3.fromRGB(16, 16, 16),
-    ElementHover = Color3.fromRGB(23, 23, 23),
-    Stroke = Color3.fromRGB(47, 47, 47),
-    StrokeSoft = Color3.fromRGB(31, 31, 31),
-    Text = Color3.fromRGB(241, 246, 250),
-    Muted = Color3.fromRGB(137, 151, 166),
-    Accent = Color3.fromRGB(54, 202, 244),
-    AccentSoft = Color3.fromRGB(9, 47, 61),
-    Success = Color3.fromRGB(91, 207, 151),
-    Danger = Color3.fromRGB(235, 91, 99),
-}
+--==============================================================
+-- GLOBAL STATE / CLEANUP
+--==============================================================
+local Remotes = RS:WaitForChild("Remotes", 5)
+local LOOP_DELAY = 0.1
+local farmDelay = 0.18
+local eggType = "Basic"
+local vehicleId = 1
+local giftChestId = 52
+local selectedShoveTarget = "Nearest"
+local currentStatus = "Ready"
+local currentBagAmount = "--"
+local getCurrentBagAmount = nil
+local unloaded = false
+local runtimeConnections = {}
+local managedStops = {}
+local AutoSellRuntime = {busy = false}
 
-local DEFAULT_ACCENT = Theme.Accent
-local ThemedObjects = {}
-local ThemeUpdaters = {}
-local NotificationGui = nil
-local NotificationHolder = nil
-
-local function create(className, properties)
-    local object = Instance.new(className)
-    for property, value in pairs(properties or {}) do
-        object[property] = value
+local function trackConnection(connection)
+    if connection then
+        table.insert(runtimeConnections, connection)
     end
-    return object
+    return connection
 end
 
-local function corner(parent, radius)
-    return create("UICorner", {
-        CornerRadius = UDim.new(0, radius or 7),
-        Parent = parent,
-    })
-end
-
-local function outline(parent, color, transparency, thickness)
-    return create("UIStroke", {
-        Color = color or Theme.Stroke,
-        Transparency = transparency == nil and 0 or transparency,
-        Thickness = thickness or 1,
-        ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
-        Parent = parent,
-    })
-end
-
-local function themeProperty(object, property, key)
-    object[property] = Theme[key]
-    table.insert(ThemedObjects, {
-        Object = object,
-        Property = property,
-        Key = key,
-    })
-    return object
-end
-
-local function tween(object, properties, duration, style)
-    if not object or not object.Parent then return nil end
-    local animation = TweenService:Create(
-        object,
-        TweenInfo.new(duration or 0.16, style or Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
-        properties
-    )
-    animation:Play()
-    return animation
-end
-
-local function makeLabel(parent, text, size, color, font)
-    return create("TextLabel", {
-        BackgroundTransparency = 1,
-        BorderSizePixel = 0,
-        Font = font or Enum.Font.GothamMedium,
-        Text = tostring(text or ""),
-        TextColor3 = color or Theme.Text,
-        TextSize = size or 13,
-        TextXAlignment = Enum.TextXAlignment.Left,
-        TextYAlignment = Enum.TextYAlignment.Center,
-        Parent = parent,
-    })
-end
-
-local function makeButton(parent, text, size)
-    local button = create("TextButton", {
-        AutoButtonColor = false,
-        BackgroundColor3 = Theme.Element,
-        BorderSizePixel = 0,
-        Font = Enum.Font.GothamMedium,
-        Size = size,
-        Text = tostring(text or ""),
-        TextColor3 = Theme.Text,
-        TextSize = 12,
-        Parent = parent,
-    })
-    corner(button, 6)
-    themeProperty(outline(button, Theme.StrokeSoft, 0.1, 1), "Color", "StrokeSoft")
-    button.MouseEnter:Connect(function()
-        tween(button, {BackgroundColor3 = Theme.ElementHover}, 0.12)
+local function safeNotify(title, message, duration, kind)
+    if unloaded then return end
+    pcall(function()
+        Library:Notify(title, message, duration or 2, kind or "info")
     end)
-    button.MouseLeave:Connect(function()
-        tween(button, {BackgroundColor3 = Theme.Element}, 0.12)
+end
+
+local function setStatus(text)
+    currentStatus = tostring(text or "Ready")
+end
+
+local function getRemote(name)
+    return Remotes and Remotes:FindFirstChild(name)
+end
+
+local function fireRemote(name, ...)
+    local remote = getRemote(name)
+    if not remote then return false end
+    local args = {...}
+    local ok, err = pcall(function()
+        remote:FireServer(table.unpack(args))
     end)
-    return button
-end
-
-local function cloneArray(source)
-    local result = {}
-    if type(source) == "table" then
-        for _, value in ipairs(source) do
-            table.insert(result, value)
-        end
-    end
-    return result
-end
-
-local function formatNumber(value)
-    value = tonumber(value) or 0
-    if math.abs(value - math.floor(value)) < 0.000001 then
-        return tostring(math.floor(value))
-    end
-    return tostring(math.floor(value * 100 + 0.5) / 100)
-end
-
-local function getLocation(options)
-    if type(options.location) == "table" then
-        return options.location
-    end
-    return Library.flags
-end
-
-local function getFlag(options)
-    local flag = options.flag
-    if flag == nil or tostring(flag) == "" then
-        flag = "Flag_" .. tostring(math.floor(os.clock() * 100000))
-    end
-    return tostring(flag)
-end
-
-local function fireCallback(callback, ...)
-    if type(callback) ~= "function" then return end
-    local ok, err = pcall(callback, ...)
     if not ok then
-        warn("[NOVA UI] Callback error: " .. tostring(err))
+        warn("[NOVA] Remote " .. tostring(name) .. " failed: " .. tostring(err))
     end
+    return ok
 end
 
-local function parseKey(value)
-    if typeof(value) == "EnumItem" then return value end
-    if type(value) == "string" then
-        local clean = value:gsub("Enum%.KeyCode%.", "")
-        local ok, key = pcall(function() return Enum.KeyCode[clean] end)
-        if ok and key then return key end
-        local inputOk, inputType = pcall(function() return Enum.UserInputType[clean] end)
-        if inputOk and inputType then return inputType end
+local function fireClientSignal(signal, ...)
+    if not signal then return false end
+    local args = {...}
+    if typeof(firesignal) == "function" then
+        local ok = pcall(firesignal, signal, table.unpack(args))
+        if ok then return true end
     end
-    return Enum.KeyCode.Unknown
+    if type(getconnections) == "function" then
+        local ok, connections = pcall(getconnections, signal)
+        if ok and type(connections) == "table" then
+            for _, connection in ipairs(connections) do
+                task.spawn(function()
+                    if connection.Function then
+                        pcall(connection.Function, table.unpack(args))
+                    end
+                end)
+            end
+            return true
+        end
+    end
+    return false
 end
 
-local function hexFromColor(color)
-    return string.format("#%02X%02X%02X",
-        math.floor(color.R * 255 + 0.5),
-        math.floor(color.G * 255 + 0.5),
-        math.floor(color.B * 255 + 0.5)
-    )
+local function addManagedStop(callback)
+    table.insert(managedStops, callback)
 end
 
-local function colorFromHex(text)
-    local hex = tostring(text or ""):gsub("#", ""):gsub("0[xX]", "")
-    if #hex ~= 6 then return nil end
-    local number = tonumber(hex, 16)
-    if not number then return nil end
-    return Color3.fromRGB(
-        bit32.rshift(number, 16) % 256,
-        bit32.rshift(number, 8) % 256,
-        number % 256
-    )
-end
+-- Toggle helper for short repeating jobs. A generation token prevents
+-- overlapping loops after rapid ON/OFF changes.
+local function addLoopToggle(section, text, flag, delayValue, callback)
+    local state = false
+    local generation = 0
+    local toggleHandle
 
-local function registerThemeUpdater(callback, owner)
-    table.insert(ThemeUpdaters, {Callback = callback, Owner = owner})
-end
+    local function setState(value)
+        value = value == true
+        if state == value then return end
+        state = value
+        generation = generation + 1
+        local myGeneration = generation
 
-local function updateThemeObjects()
-    for index = #ThemedObjects, 1, -1 do
-        local item = ThemedObjects[index]
-        local object = item.Object
-        if object and object.Parent then
-            pcall(function()
-                object[item.Property] = Theme[item.Key]
+        if toggleHandle and toggleHandle:Get() ~= value then
+            toggleHandle:Set(value)
+        end
+
+        if value then
+            task.spawn(function()
+                while state and generation == myGeneration and not unloaded do
+                    local ok, err = pcall(callback)
+                    if not ok then
+                        warn("[NOVA Loop] " .. tostring(flag) .. ": " .. tostring(err))
+                    end
+                    task.wait(type(delayValue) == "function" and delayValue() or delayValue or LOOP_DELAY)
+                end
             end)
-        else
-            table.remove(ThemedObjects, index)
         end
     end
-    for index = #ThemeUpdaters, 1, -1 do
-        local item = ThemeUpdaters[index]
-        if item.Owner and not item.Owner.Parent then
-            table.remove(ThemeUpdaters, index)
-        else
-            pcall(item.Callback)
-        end
-    end
-end
 
-function Library:SetAccentColor(color)
-    if typeof(color) ~= "Color3" then
-        return false
-    end
-    Theme.Accent = color
-    Theme.AccentSoft = Color3.new(color.R * 0.18, color.G * 0.18, color.B * 0.18)
-    updateThemeObjects()
-    return true
-end
-
--- Aliases keep the theme API easy to remember.
-Library.SetAccent = Library.SetAccentColor
-Library.SetAccentColor3 = Library.SetAccentColor
-
-function Library:GetAccentColor()
-    return Theme.Accent
-end
-
-function Library:ResetAccent()
-    return self:SetAccentColor(DEFAULT_ACCENT)
-end
-
-function Library:SetPreset(name)
-    local presets = {
-        Cyan = Color3.fromRGB(54, 202, 244),
-        Blue = Color3.fromRGB(69, 139, 255),
-        Purple = Color3.fromRGB(163, 112, 255),
-        Red = Color3.fromRGB(239, 83, 91),
-        Green = Color3.fromRGB(77, 207, 143),
-        Orange = Color3.fromRGB(255, 157, 72),
-        Pink = Color3.fromRGB(244, 105, 174),
-    }
-    local color = presets[tostring(name or "Cyan")]
-    if not color then return false end
-    return self:SetAccentColor(color)
-end
-
-local function getPlayerGui()
-    local player = Players.LocalPlayer
-    if not player then return nil end
-    return player:FindFirstChildOfClass("PlayerGui") or player:WaitForChild("PlayerGui")
-end
-
-local function ensureNotificationLayer()
-    local playerGui = getPlayerGui()
-    if not playerGui then return nil end
-    if NotificationGui and NotificationGui.Parent then
-        return NotificationHolder
-    end
-    NotificationGui = create("ScreenGui", {
-        Name = "NOVA_Notifications",
-        ResetOnSpawn = false,
-        IgnoreGuiInset = true,
-        ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
-        DisplayOrder = 999,
-        Parent = playerGui,
-    })
-    NotificationHolder = create("Frame", {
-        Name = "Holder",
-        AnchorPoint = Vector2.new(1, 0),
-        BackgroundTransparency = 1,
-        Position = UDim2.new(1, -14, 0, 14),
-        Size = UDim2.fromOffset(300, 420),
-        Parent = NotificationGui,
-    })
-    create("UIListLayout", {
-        HorizontalAlignment = Enum.HorizontalAlignment.Right,
-        SortOrder = Enum.SortOrder.LayoutOrder,
-        Padding = UDim.new(0, 8),
-        Parent = NotificationHolder,
-    })
-    return NotificationHolder
-end
-
-function Library:Notify(title, message, duration, kind)
-    local holder = ensureNotificationLayer()
-    if not holder then return nil end
-    duration = math.clamp(tonumber(duration) or 3, 1, 12)
-    local typeName = tostring(kind or "info"):lower()
-    local accent = typeName == "success" and Theme.Success or (typeName == "error" and Theme.Danger or Theme.Accent)
-
-    local card = create("Frame", {
-        BackgroundColor3 = Theme.Panel,
-        BorderSizePixel = 0,
-        ClipsDescendants = true,
-        Size = UDim2.fromOffset(286, 76),
-        BackgroundTransparency = 0.03,
-        Parent = holder,
-    })
-    corner(card, 9)
-    themeProperty(outline(card, Theme.Stroke, 0, 1), "Color", "Stroke")
-    local side = create("Frame", {
-        BackgroundColor3 = accent,
-        BorderSizePixel = 0,
-        Size = UDim2.new(0, 3, 1, -16),
-        Position = UDim2.fromOffset(0, 8),
-        Parent = card,
-    })
-    corner(side, 3)
-    local heading = makeLabel(card, title or "NOVA", 13, Theme.Text, Enum.Font.GothamSemibold)
-    heading.Position = UDim2.fromOffset(14, 9)
-    heading.Size = UDim2.new(1, -25, 0, 20)
-    local body = makeLabel(card, message or "", 11, Theme.Muted)
-    body.Position = UDim2.fromOffset(14, 31)
-    body.Size = UDim2.new(1, -25, 0, 34)
-    body.TextWrapped = true
-    body.TextYAlignment = Enum.TextYAlignment.Top
-    local timer = create("Frame", {
-        BackgroundColor3 = accent,
-        BorderSizePixel = 0,
-        Position = UDim2.new(0, 0, 1, -2),
-        Size = UDim2.new(1, 0, 0, 2),
-        Parent = card,
-    })
-    tween(timer, {Size = UDim2.new(0, 0, 0, 2)}, duration, Enum.EasingStyle.Linear)
-    card.Position = UDim2.fromOffset(24, 0)
-    card.BackgroundTransparency = 1
-    tween(card, {Position = UDim2.fromOffset(0, 0), BackgroundTransparency = 0.03}, 0.2)
-    task.delay(duration, function()
-        if card and card.Parent then
-            tween(card, {Position = UDim2.fromOffset(24, 0), BackgroundTransparency = 1}, 0.18)
-            task.wait(0.2)
-            if card then card:Destroy() end
-        end
+    toggleHandle = section:Toggle(text, {flag = flag, Default = false}, function(value)
+        setState(value)
     end)
-    return card
+
+    addManagedStop(function() setState(false) end)
+    return setState, function() return state end, toggleHandle
 end
 
-Library.Notification = Library.Notify
-Library.Toast = Library.Notify
+-- Toggle helper for features that need a setup function and a cleanup function.
+local function addSignalToggle(section, text, flag, setup)
+    local state = false
+    local cleanupFn = nil
+    local toggleHandle
 
-function Library:CreateWindow(title)
-    local player = Players.LocalPlayer
-    assert(player, "NOVA UI must be created on the client")
-    local playerGui = getPlayerGui()
-    assert(playerGui, "PlayerGui is unavailable")
+    local function setState(value)
+        value = value == true
+        if state == value then return end
+        state = value
 
-    local windowIndex = #self.windows + 1
-    local screenGui = create("ScreenGui", {
-        Name = "NOVA_UI_" .. tostring(windowIndex),
-        ResetOnSpawn = false,
-        IgnoreGuiInset = false,
-        ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
-        DisplayOrder = 50 + windowIndex,
-        Parent = playerGui,
-    })
+        if toggleHandle and toggleHandle:Get() ~= value then
+            toggleHandle:Set(value)
+        end
 
-    local root = create("Frame", {
-        Name = "Window",
-        BackgroundColor3 = Theme.Background,
-        BorderSizePixel = 0,
-        Position = UDim2.new(0.035, 0, 0.12, 0),
-        Size = UDim2.fromOffset(300, 388),
-        ClipsDescendants = false,
-        Parent = screenGui,
-    })
-    corner(root, 9)
-    themeProperty(outline(root, Theme.Stroke, 0, 1.15), "Color", "Stroke")
-
-    local uiScale = create("UIScale", {Scale = 1, Parent = root})
-    local header = create("Frame", {
-        Name = "TopBar",
-        BackgroundColor3 = Theme.Header,
-        BorderSizePixel = 0,
-        Size = UDim2.new(1, 0, 0, 39),
-        Parent = root,
-    })
-    corner(header, 9)
-    themeProperty(outline(header, Theme.StrokeSoft, 0.25, 1), "Color", "StrokeSoft")
-
-    local dragHandle = create("TextButton", {
-        Name = "DragHandle",
-        AutoButtonColor = false,
-        BackgroundTransparency = 1,
-        BorderSizePixel = 0,
-        Size = UDim2.new(1, -72, 1, 0),
-        Text = "",
-        Parent = header,
-    })
-    local titleLabel = makeLabel(dragHandle, title or "NOVA", 14, Theme.Text, Enum.Font.GothamSemibold)
-    titleLabel.Position = UDim2.fromOffset(13, 0)
-    titleLabel.Size = UDim2.new(1, -15, 1, 0)
-
-    local collapseButton = makeButton(header, "−", UDim2.fromOffset(24, 24))
-    collapseButton.Name = "Collapse"
-    collapseButton.Position = UDim2.new(1, -59, 0, 7)
-    collapseButton.TextSize = 18
-    local closeButton = makeButton(header, "×", UDim2.fromOffset(24, 24))
-    closeButton.Name = "Close"
-    closeButton.Position = UDim2.new(1, -29, 0, 7)
-    closeButton.TextSize = 17
-
-    local accentLine = create("Frame", {
-        BackgroundColor3 = Theme.Accent,
-        BorderSizePixel = 0,
-        Position = UDim2.new(0, 10, 1, -1),
-        Size = UDim2.new(1, -20, 0, 1),
-        Parent = header,
-    })
-    themeProperty(accentLine, "BackgroundColor3", "Accent")
-
-    local body = create("ScrollingFrame", {
-        Name = "Content",
-        Active = true,
-        AutomaticCanvasSize = Enum.AutomaticSize.Y,
-        BackgroundTransparency = 1,
-        BorderSizePixel = 0,
-        CanvasSize = UDim2.new(0, 0, 0, 0),
-        Position = UDim2.fromOffset(0, 43),
-        ScrollBarImageColor3 = Theme.Accent,
-        ScrollBarImageTransparency = 0.12,
-        ScrollBarThickness = 3,
-        Size = UDim2.new(1, 0, 0, 344),
-        Parent = root,
-    })
-    themeProperty(body, "ScrollBarImageColor3", "Accent")
-    create("UIPadding", {
-        PaddingLeft = UDim.new(0, 7),
-        PaddingRight = UDim.new(0, 7),
-        PaddingTop = UDim.new(0, 5),
-        PaddingBottom = UDim.new(0, 9),
-        Parent = body,
-    })
-    create("UIListLayout", {
-        Padding = UDim.new(0, 7),
-        SortOrder = Enum.SortOrder.LayoutOrder,
-        Parent = body,
-    })
-
-    local resizeGrip = create("TextButton", {
-        Name = "ResizeGrip",
-        AutoButtonColor = false,
-        BackgroundColor3 = Theme.Panel2,
-        BorderSizePixel = 0,
-        AnchorPoint = Vector2.new(1, 1),
-        Position = UDim2.new(1, -3, 1, -3),
-        Size = UDim2.fromOffset(15, 15),
-        Font = Enum.Font.GothamBold,
-        Text = "◢",
-        TextColor3 = Theme.Muted,
-        TextSize = 10,
-        Parent = root,
-    })
-    corner(resizeGrip, 3)
-    themeProperty(outline(resizeGrip, Theme.StrokeSoft, 0.1, 1), "Color", "StrokeSoft")
-
-    local window = {
-        Library = self,
-        Gui = screenGui,
-        Root = root,
-        Body = body,
-        Header = header,
-        Sections = {},
-        Collapsed = false,
-        _connections = {},
-        _defaultBodyHeight = 344,
-        _width = 300,
-        _customSize = false,
-    }
-
-    local function applyViewport()
-        local camera = workspace.CurrentCamera
-        if not camera then return end
-        local viewport = camera.ViewportSize
-        local scale = math.min(viewport.X / 390, viewport.Y / 560, 1)
-        uiScale.Scale = math.clamp(scale, 0.72, 1)
-        local availableHeight = math.max(190, viewport.Y - 135)
-        local bodyHeight
-        if window._customSize and window._bodyHeight then
-            bodyHeight = math.clamp(window._bodyHeight, 190, availableHeight)
+        if value then
+            local ok, result = pcall(setup)
+            if ok and type(result) == "function" then
+                cleanupFn = result
+            elseif not ok then
+                warn("[NOVA Feature] " .. tostring(flag) .. ": " .. tostring(result))
+                state = false
+                if toggleHandle then toggleHandle:Set(false) end
+                safeNotify("NOVA", text .. " failed to start.", 3, "error")
+            end
         else
-            bodyHeight = math.clamp(availableHeight, 190, window._defaultBodyHeight)
+            if cleanupFn then
+                pcall(cleanupFn)
+                cleanupFn = nil
+            end
         end
-        local maxLogicalWidth = math.max(270, (viewport.X - 24) / uiScale.Scale)
-        window._width = math.clamp(window._width or 300, 270, math.min(440, maxLogicalWidth))
-        if not window.Collapsed then
-            body.Size = UDim2.new(1, 0, 0, bodyHeight)
-            root.Size = UDim2.fromOffset(window._width, bodyHeight + 44)
-        end
-        window._bodyHeight = bodyHeight
     end
-    applyViewport()
-    if workspace.CurrentCamera then
-        table.insert(window._connections, workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(applyViewport))
-    end
-    table.insert(window._connections, workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(function()
-        task.defer(applyViewport)
-    end))
 
-    -- Dragging works with mouse and touch.
+    toggleHandle = section:Toggle(text, {flag = flag, Default = false}, function(value)
+        setState(value)
+    end)
+
+    addManagedStop(function() setState(false) end)
+    return setState, function() return state end, toggleHandle
+end
+
+local function appendTargets(folder, output)
+    if not folder then return end
+    for _, child in ipairs(folder:GetChildren()) do
+        if child:IsA("BasePart") or child:IsA("Model") then
+            table.insert(output, child)
+        elseif child:IsA("Folder") then
+            appendTargets(child, output)
+        end
+    end
+end
+
+local function getTargetCFrame(target)
+    if not target or not target.Parent then return nil end
+    if target:IsA("BasePart") then
+        return target.CFrame
+    elseif target:IsA("Model") then
+        local ok, pivot = pcall(function()
+            return target:GetPivot()
+        end)
+        if ok then return pivot end
+    end
+    return nil
+end
+
+local function getNearestPlayer()
+    local character = LP.Character
+    local root = character and character:FindFirstChild("HumanoidRootPart")
+    if not root then return nil end
+
+    local nearest, nearestDistance = nil, math.huge
+    for _, player in ipairs(Players:GetPlayers()) do
+        if player ~= LP then
+            local otherCharacter = player.Character
+            local otherRoot = otherCharacter and otherCharacter:FindFirstChild("HumanoidRootPart")
+            local humanoid = otherCharacter and otherCharacter:FindFirstChildOfClass("Humanoid")
+            if otherRoot and humanoid and humanoid.Health > 0 then
+                local distance = (otherRoot.Position - root.Position).Magnitude
+                if distance < nearestDistance then
+                    nearest = player
+                    nearestDistance = distance
+                end
+            end
+        end
+    end
+    return nearest
+end
+
+--==============================================================
+-- UI SECTIONS
+--==============================================================
+local MainSection = Window:Section("Main & Smart Farm", true)
+local LoopsSection = Window:Section("Auto Loops (0.1s)", false)
+local TeleportSection = Window:Section("Teleports & Float UI", false)
+local ThemeSection = Window:Section("Theme & Settings", false)
+
+MainSection:Label("NOVA UI v3.1 | Trash Titanic")
+MainSection:Paragraph("Smart automation", "Auto Farm synchronizes Auto Collect and Smart Auto Sell, then restores their previous states when stopped.", {
+    Lines = 3,
+})
+local liveStatusLabel = MainSection:Label("Status: Ready | Bag: --")
+
+--==============================================================
+-- SMART AUTO SELL
+--==============================================================
+local setAutoCollect, getAutoCollectState
+local setAutoSell, getAutoSellState
+
+setAutoSell, getAutoSellState = addSignalToggle(
+    MainSection,
+    "Auto Sell (Smart)",
+    "AutoSellSmart",
+    function()
+        local SELL_POS = Vector3.new(202, 4, -31)
+        local TRASH_POS = Vector3.new(-65, 3, -30)
+        local RETURN_WAIT = 0.3
+        local MAX_SELL_TIME = 15
+        local CHECK_DELAY = 0.15
+        local PROMPT_RADIUS = 20
+
+        local enabled = true
+        local selling = false
+        local busy = false
+        local handledZero = false
+        local savedCF = nil
+        local sellThread = nil
+        local monitorThread = nil
+        local sub = nil
+        local textConnection = nil
+        local colorConnection = nil
+        local characterConnection = nil
+        local guiAddedConnection = nil
+        local promptAddedConnection = nil
+        local promptRemovingConnection = nil
+        local promptCache = {}
+        local heldPrompts = {}
+
+        local playerGui = LP:FindFirstChildOfClass("PlayerGui") or LP:WaitForChild("PlayerGui", 10)
+
+        local function findSub(timeout)
+            if not playerGui then return nil end
+            local gameUI = playerGui:FindFirstChild("GameUI") or playerGui:WaitForChild("GameUI", timeout or 2)
+            local stats = gameUI and (gameUI:FindFirstChild("Stats") or gameUI:WaitForChild("Stats", timeout or 2))
+            local strength = stats and (stats:FindFirstChild("Strength") or stats:WaitForChild("Strength", timeout or 2))
+            return strength and (strength:FindFirstChild("Sub") or strength:WaitForChild("Sub", timeout or 2)) or nil
+        end
+
+        local function getBagAmount()
+            if not sub or not sub.Parent then return nil end
+            local current = tostring(sub.Text):match("[Cc]apacity:%s*([%d,]+)%s*/")
+            if not current then return nil end
+            return tonumber((current:gsub(",", "")))
+        end
+
+        getCurrentBagAmount = getBagAmount
+
+        local function isRed(color)
+            return math.abs(color.R * 255 - 255) < 6
+                and math.abs(color.G * 255 - 110) < 6
+                and math.abs(color.B * 255 - 100) < 6
+        end
+
+        local function returnToOriginalPosition()
+            if not savedCF then return end
+            local character = LP.Character
+            if character then
+                pcall(function()
+                    character:PivotTo(savedCF)
+                end)
+            end
+        end
+
+        local function moveToTrash()
+            local character = LP.Character
+            local root = character and character:FindFirstChild("HumanoidRootPart")
+            if not root then return false end
+
+            if not savedCF then
+                savedCF = root.CFrame
+            end
+
+            local success, err = pcall(function()
+                character:PivotTo(CFrame.new(TRASH_POS))
+            end)
+            if success then
+                handledZero = true
+                AutoSellRuntime.busy = true
+                if not busy then
+                    task.spawn(function()
+                        task.wait(RETURN_WAIT)
+                        returnToOriginalPosition()
+                        savedCF = nil
+                        AutoSellRuntime.busy = false
+                    end)
+                end
+                return true
+            end
+            warn("[AutoSell] Trash teleport failed: " .. tostring(err))
+            return false
+        end
+
+        -- Resolve a ProximityPrompt to its nearest BasePart ancestor.
+        local function promptPart(prompt)
+            local node = prompt and prompt.Parent
+            while node and node ~= workspace do
+                if node:IsA("BasePart") then
+                    return node
+                end
+                node = node.Parent
+            end
+            return nil
+        end
+
+        local function cachePrompt(instance)
+            if not instance or not instance:IsA("ProximityPrompt") then return end
+            local part = promptPart(instance)
+            if part and (part.Position - SELL_POS).Magnitude <= PROMPT_RADIUS then
+                promptCache[instance] = part
+            end
+        end
+
+        local function releaseHeldPrompt(prompt)
+            if not heldPrompts[prompt] then return end
+            heldPrompts[prompt] = nil
+            pcall(function()
+                prompt:InputHoldEnd()
+            end)
+        end
+
+        local function activatePrompt(prompt)
+            if not prompt or not prompt.Parent or not prompt.Enabled then return end
+            if type(fireproximityprompt) == "function" then
+                pcall(fireproximityprompt, prompt)
+                return
+            end
+
+            if heldPrompts[prompt] then return end
+            heldPrompts[prompt] = true
+            pcall(function()
+                prompt:InputHoldBegin()
+            end)
+            local holdTime = math.max(tonumber(prompt.HoldDuration) or 0, 0.05)
+            task.delay(holdTime, function()
+                releaseHeldPrompt(prompt)
+            end)
+        end
+
+        -- One initial scan when Auto Sell starts. Runtime ticks never scan the full map.
+        for _, instance in ipairs(workspace:GetDescendants()) do
+            cachePrompt(instance)
+        end
+        promptAddedConnection = workspace.DescendantAdded:Connect(cachePrompt)
+        promptRemovingConnection = workspace.DescendantRemoving:Connect(function(instance)
+            promptCache[instance] = nil
+            heldPrompts[instance] = nil
+        end)
+
+        local sellRemotes = {}
+        for _, name in ipairs({"SellTrash", "Sell", "DepositTrash"}) do
+            local remote = getRemote(name)
+            if remote and remote:IsA("RemoteEvent") then
+                table.insert(sellRemotes, remote)
+            end
+        end
+
+        local function doSellTick()
+            for prompt, part in pairs(promptCache) do
+                if prompt.Parent and prompt.Enabled and part and part.Parent
+                    and (part.Position - SELL_POS).Magnitude <= PROMPT_RADIUS then
+                    activatePrompt(prompt)
+                else
+                    if not prompt.Parent then
+                        promptCache[prompt] = nil
+                    end
+                end
+            end
+
+            for _, remote in ipairs(sellRemotes) do
+                pcall(function()
+                    remote:FireServer()
+                end)
+            end
+        end
+
+        local checkState
+        local function startSelling()
+            if busy or not enabled then return end
+            local amount = getBagAmount()
+            if amount == nil or amount == 0 then return end
+
+            local character = LP.Character
+            local root = character and character:FindFirstChild("HumanoidRootPart")
+            if not root then return end
+
+            busy = true
+            selling = true
+            AutoSellRuntime.busy = true
+            savedCF = root.CFrame
+            setStatus("Selling trash...")
+
+            pcall(function()
+                character:PivotTo(CFrame.new(SELL_POS))
+            end)
+
+            sellThread = task.spawn(function()
+                local startTime = os.clock()
+                while selling and enabled do
+                    local amountNow = getBagAmount()
+                    if amountNow == 0 then
+                        setStatus("Bag empty | returning...")
+                        moveToTrash()
+                        selling = false
+                        break
+                    end
+                    if os.clock() - startTime >= MAX_SELL_TIME then
+                        setStatus("Auto Sell timeout")
+                        selling = false
+                        break
+                    end
+                    pcall(doSellTick)
+                    task.wait(CHECK_DELAY)
+                end
+
+                task.wait(RETURN_WAIT)
+                returnToOriginalPosition()
+                savedCF = nil
+                selling = false
+                busy = false
+                AutoSellRuntime.busy = false
+                sellThread = nil
+                if enabled then setStatus("Auto Sell ready") end
+            end)
+        end
+
+        checkState = function()
+            if not enabled then return end
+            local amount = getBagAmount()
+            if amount == nil then return end
+
+            if amount == 0 then
+                if not handledZero and not busy then
+                    moveToTrash()
+                end
+            else
+                handledZero = false
+                if sub and isRed(sub.TextColor3) and not busy then
+                    startSelling()
+                end
+            end
+        end
+
+        local function bindSub()
+            if not enabled then return end
+            local candidate = findSub(2)
+            if not candidate or candidate == sub then return end
+
+            if textConnection then textConnection:Disconnect() textConnection = nil end
+            if colorConnection then colorConnection:Disconnect() colorConnection = nil end
+            sub = candidate
+            textConnection = sub:GetPropertyChangedSignal("Text"):Connect(function()
+                if checkState then checkState() end
+            end)
+            colorConnection = sub:GetPropertyChangedSignal("TextColor3"):Connect(function()
+                if checkState then checkState() end
+            end)
+            checkState()
+            setStatus("Auto Sell monitoring")
+        end
+
+        bindSub()
+        characterConnection = LP.CharacterAdded:Connect(function()
+            task.delay(1, bindSub)
+        end)
+        if playerGui then
+            guiAddedConnection = playerGui.DescendantAdded:Connect(function(instance)
+                if instance.Name == "Sub" then
+                    task.delay(0.25, bindSub)
+                end
+            end)
+        end
+
+        -- Low-cost recovery watcher: rebinds only when the UI path was replaced.
+        monitorThread = task.spawn(function()
+            while enabled do
+                if not sub or not sub.Parent then
+                    bindSub()
+                end
+                task.wait(1)
+            end
+        end)
+
+        checkState()
+        safeNotify("Auto Sell", "Smart Auto Sell enabled.", 2, "success")
+
+        return function()
+            enabled = false
+            selling = false
+            if textConnection then textConnection:Disconnect() end
+            if colorConnection then colorConnection:Disconnect() end
+            if characterConnection then characterConnection:Disconnect() end
+            if guiAddedConnection then guiAddedConnection:Disconnect() end
+            if promptAddedConnection then promptAddedConnection:Disconnect() end
+            if promptRemovingConnection then promptRemovingConnection:Disconnect() end
+            if monitorThread then pcall(task.cancel, monitorThread) end
+            if sellThread then pcall(task.cancel, sellThread) end
+            for prompt in pairs(heldPrompts) do
+                releaseHeldPrompt(prompt)
+            end
+            returnToOriginalPosition()
+            table.clear(promptCache)
+            table.clear(heldPrompts)
+            savedCF = nil
+            busy = false
+            AutoSellRuntime.busy = false
+            getCurrentBagAmount = nil
+            setStatus("Auto Sell disabled")
+            if not unloaded then safeNotify("Auto Sell", "Smart Auto Sell disabled.", 2, "warning") end
+        end
+    end
+)
+
+--==============================================================
+-- MAIN: SMART AUTO FARM + ANTI KNOCKBACK + QUICK ACTIONS
+--==============================================================
+local farmSpeedSlider = MainSection:Slider("Auto Farm Delay", {
+    flag = "AutoFarmDelay",
+    Min = 0.05,
+    Max = 0.5,
+    Default = 0.18,
+    Precise = true,
+    Step = 0.01,
+    Suffix = "s",
+}, function(value)
+    farmDelay = value
+end)
+
+local setAutoFarm, getAutoFarmState = addSignalToggle(
+    MainSection,
+    "Auto Farm (Blocks + Steps)",
+    "AutoFarmBlocksSteps",
+    function()
+        local CLIENT_PILE = workspace:WaitForChild("ClientPile", 10)
+        if not CLIENT_PILE then
+            error("workspace.ClientPile not found")
+        end
+        local BLOCKS = CLIENT_PILE:WaitForChild("Blocks", 10)
+        local STEPS = CLIENT_PILE:WaitForChild("Steps", 10)
+        if not BLOCKS or not STEPS then
+            error("ClientPile.Blocks or ClientPile.Steps not found")
+        end
+
+        local character = LP.Character
+        local root = character and character:FindFirstChild("HumanoidRootPart")
+        if not root then
+            error("Character is not ready")
+        end
+
+        local farmStartCF = root.CFrame
+        local collectWasEnabled = getAutoCollectState and getAutoCollectState() or false
+        local sellWasEnabled = getAutoSellState and getAutoSellState() or false
+
+        if setAutoCollect then setAutoCollect(true) end
+        if setAutoSell then setAutoSell(true) end
+
+        local running = true
+        local farmThread = task.spawn(function()
+            task.wait(0.5)
+            while running do
+                if AutoSellRuntime.busy then
+                    setStatus("Auto Farm paused | Auto Sell running")
+                    repeat task.wait(0.1) until not running or not AutoSellRuntime.busy
+                end
+                if not running then break end
+
+                local targets = {}
+                appendTargets(BLOCKS, targets)
+                appendTargets(STEPS, targets)
+
+                if #targets == 0 then
+                    setStatus("Waiting for Blocks / Steps...")
+                    task.wait(0.4)
+                else
+                    for _, target in ipairs(targets) do
+                        if not running then break end
+                        while running and AutoSellRuntime.busy do
+                            task.wait(0.1)
+                        end
+                        if not running then break end
+
+                        if target.Parent and target:IsDescendantOf(workspace) then
+                            local targetCF = getTargetCFrame(target)
+                            local currentCharacter = LP.Character
+                            if targetCF and currentCharacter and currentCharacter:FindFirstChild("HumanoidRootPart") then
+                                pcall(function()
+                                    currentCharacter:PivotTo(targetCF + Vector3.new(0, 3.5, 0))
+                                end)
+                                setStatus("Farming Blocks + Steps...")
+                                task.wait(farmDelay)
+                            end
+                        end
+                    end
+                end
+            end
+        end)
+
+        setStatus("Auto Farm starting...")
+        safeNotify("Auto Farm", "Auto Collect + Auto Sell synchronized.", 2, "success")
+
+        return function()
+            running = false
+            if farmThread then
+                -- The loop checks `running` after its current short wait.
+                farmThread = nil
+            end
+            if setAutoSell and getAutoSellState() ~= sellWasEnabled then
+                setAutoSell(sellWasEnabled)
+            end
+            if setAutoCollect and getAutoCollectState() ~= collectWasEnabled then
+                setAutoCollect(collectWasEnabled)
+            end
+            local currentCharacter = LP.Character
+            if currentCharacter and farmStartCF then
+                pcall(function()
+                    currentCharacter:PivotTo(farmStartCF)
+                end)
+            end
+            setStatus("Auto Farm stopped")
+            if not unloaded then safeNotify("Auto Farm", "Previous toggle states restored.", 2, "warning") end
+        end
+    end
+)
+
+-- Anti Knockback: follows the supplied original client-side approach.
+local setAntiKnockback = addSignalToggle(
+    MainSection,
+    "Anti Knockback",
+    "AntiKnockback",
+    function()
+        local running = true
+        local disabledConnections = {}
+        local lastRemoteScan = 0
+        local trackedRoot = nil
+        local lastHorizontalVelocity = nil
+
+        local function disableKnockbackListeners()
+            if type(getconnections) ~= "function" then return end
+            local remote = getRemote("Knockback")
+            if not remote or not remote:IsA("RemoteEvent") then return end
+            local ok, connections = pcall(getconnections, remote.OnClientEvent)
+            if not ok or type(connections) ~= "table" then return end
+
+            for _, connection in ipairs(connections) do
+                if not disabledConnections[connection] then
+                    local wasEnabled = true
+                    pcall(function()
+                        if connection.Enabled == false then wasEnabled = false end
+                    end)
+                    if wasEnabled then
+                        local disabled = pcall(function() connection:Disable() end)
+                        if disabled then disabledConnections[connection] = true end
+                    end
+                end
+            end
+        end
+
+        local function horizontal(vector)
+            return Vector3.new(vector.X, 0, vector.Z)
+        end
+
+        local heartbeatConnection = RunService.Heartbeat:Connect(function()
+            if not running then return end
+            local now = os.clock()
+            if now - lastRemoteScan >= 0.35 then
+                lastRemoteScan = now
+                disableKnockbackListeners()
+            end
+
+            local character = LP.Character
+            local root = character and character:FindFirstChild("HumanoidRootPart")
+            local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+            if not root or not humanoid or humanoid.Health <= 0 then
+                trackedRoot = nil
+                lastHorizontalVelocity = nil
+                return
+            end
+
+            local currentHorizontal = horizontal(root.AssemblyLinearVelocity)
+            if trackedRoot ~= root or not lastHorizontalVelocity then
+                trackedRoot = root
+                lastHorizontalVelocity = currentHorizontal
+                return
+            end
+
+            local impulseThreshold = math.max(24, humanoid.WalkSpeed * 1.4)
+            local currentSpeedThreshold = math.max(27, humanoid.WalkSpeed * 1.5)
+            local suddenChange = (currentHorizontal - lastHorizontalVelocity).Magnitude
+            if suddenChange >= impulseThreshold and currentHorizontal.Magnitude >= currentSpeedThreshold then
+                local currentVelocity = root.AssemblyLinearVelocity
+                root.AssemblyLinearVelocity = Vector3.new(
+                    lastHorizontalVelocity.X,
+                    currentVelocity.Y,
+                    lastHorizontalVelocity.Z
+                )
+            else
+                lastHorizontalVelocity = currentHorizontal
+            end
+        end)
+
+        local characterConnection = LP.CharacterAdded:Connect(function()
+            trackedRoot = nil
+            lastHorizontalVelocity = nil
+        end)
+        disableKnockbackListeners()
+        safeNotify("Anti Knockback", "Protection enabled.", 2, "success")
+
+        return function()
+            running = false
+            heartbeatConnection:Disconnect()
+            characterConnection:Disconnect()
+            for connection in pairs(disabledConnections) do
+                pcall(function() connection:Enable() end)
+            end
+            table.clear(disabledConnections)
+            trackedRoot = nil
+            lastHorizontalVelocity = nil
+            if not unloaded then safeNotify("Anti Knockback", "Protection disabled.", 2, "info") end
+        end
+    end
+)
+
+-- Quick-action inputs; these values are read when buttons are pressed.
+MainSection:Separator("Quick Actions")
+MainSection:Box("Vehicle ID", {
+    flag = "VehicleID",
+    Type = "number",
+    Default = 1,
+    Min = 1,
+    Max = 99,
+    Placeholder = "Vehicle number",
+}, function(value)
+    vehicleId = tonumber(value) or 1
+end)
+MainSection:Box("Gift Chest ID", {
+    flag = "GiftChestID",
+    Type = "number",
+    Default = 52,
+    Min = 1,
+    Max = 9999,
+    Placeholder = "Chest ID",
+}, function(value)
+    giftChestId = tonumber(value) or 52
+end)
+
+MainSection:Button("Buy Vehicle", function()
+    fireRemote("VehicleRequest", "Buy", vehicleId)
+    safeNotify("Vehicle", "Buy request sent for vehicle " .. tostring(vehicleId), 2, "info")
+end)
+MainSection:Button("Fuel Vehicle", function()
+    fireRemote("VehicleRequest", "Fuel", vehicleId, 2)
+    safeNotify("Vehicle", "Fuel request sent for vehicle " .. tostring(vehicleId), 2, "info")
+end)
+MainSection:Button("Open Gift Chest", function()
+    fireRemote("GiftChestRequest", "Open", giftChestId)
+    safeNotify("Gift Chest", "Open request sent for chest " .. tostring(giftChestId), 2, "success")
+end)
+
+--==============================================================
+-- AUTO LOOPS (0.1s DEFAULT)
+--==============================================================
+LoopsSection:Separator("Trash & Upgrades")
+
+setAutoCollect, getAutoCollectState = addLoopToggle(
+    LoopsSection,
+    "Auto Collect Trash",
+    "AutoCollectTrash",
+    LOOP_DELAY,
+    function()
+        fireRemote("CollectTrash", 487)
+    end
+)
+
+addLoopToggle(LoopsSection, "Auto Deposit Trash", "AutoDepositTrash", LOOP_DELAY, function()
+    fireRemote("DepositTrash")
+end)
+
+addLoopToggle(LoopsSection, "Auto Buy Power", "AutoBuyPower", LOOP_DELAY, function()
+    fireRemote("PurchaseUpgrade", "Power")
+end)
+
+LoopsSection:Separator("Pets Automation")
+local eggDropdown = LoopsSection:Dropdown("Egg Type", {
+    flag = "EggType",
+    list = {"Basic", "Rare", "Epic", "Legendary"},
+    Type = "Normal",
+    Default = "Basic",
+    MaxVisible = 4,
+}, function(value)
+    eggType = value
+end)
+
+addLoopToggle(LoopsSection, "Auto Hatch Selected Egg", "AutoHatchEgg", LOOP_DELAY, function()
+    fireRemote("PetRequest", "Hatch", eggType, 1)
+end)
+
+addLoopToggle(LoopsSection, "Auto Equip Best", "AutoEquipBest", LOOP_DELAY, function()
+    fireRemote("PetRequest", "EquipBest")
+end)
+
+addLoopToggle(LoopsSection, "Auto Evolve All", "AutoEvolveAll", LOOP_DELAY, function()
+    fireRemote("PetRequest", "EvolveAll")
+end)
+
+LoopsSection:Separator("Player / Combat / Quests")
+local playerOptions = {"Nearest"}
+for _, player in ipairs(Players:GetPlayers()) do
+    if player ~= LP then table.insert(playerOptions, player.Name) end
+end
+local playerDropdown = LoopsSection:Dropdown("Shove Target", {
+    flag = "ShoveTarget",
+    list = playerOptions,
+    Type = "Normal",
+    Default = "Nearest",
+    MaxVisible = 5,
+}, function(value)
+    selectedShoveTarget = value
+end)
+
+local function refreshPlayerOptions()
+    if not playerDropdown then return end
+    local options = {"Nearest"}
+    for _, player in ipairs(Players:GetPlayers()) do
+        if player ~= LP then
+            table.insert(options, player.Name)
+        end
+    end
+    table.sort(options, function(a, b)
+        if a == "Nearest" then return true end
+        if b == "Nearest" then return false end
+        return a:lower() < b:lower()
+    end)
+    playerDropdown:SetOptions(options)
+    if not table.find(options, selectedShoveTarget) then
+        selectedShoveTarget = "Nearest"
+        playerDropdown:Set("Nearest")
+    end
+end
+
+trackConnection(Players.PlayerAdded:Connect(refreshPlayerOptions))
+trackConnection(Players.PlayerRemoving:Connect(refreshPlayerOptions))
+
+local function resolveShoveTarget()
+    if selectedShoveTarget == "Nearest" then
+        return getNearestPlayer()
+    end
+    for _, player in ipairs(Players:GetPlayers()) do
+        if player ~= LP and player.Name == selectedShoveTarget then
+            return player
+        end
+    end
+    return nil
+end
+
+addLoopToggle(LoopsSection, "Auto Shove Selected Player", "AutoShovePlayer", LOOP_DELAY, function()
+    local target = resolveShoveTarget()
+    if target then
+        fireRemote("PvpRequest", "Shove", target)
+    end
+end)
+
+addLoopToggle(LoopsSection, "Auto Hit Boss", "AutoHitBoss", LOOP_DELAY, function()
+    fireRemote("BossRequest", "Hit")
+end)
+
+addLoopToggle(LoopsSection, "Auto Cave Quest Start", "AutoCaveQuest", LOOP_DELAY, function()
+    fireRemote("CaveQuestRequest", "Start")
+end)
+
+LoopsSection:Separator("Client Signals")
+addLoopToggle(LoopsSection, "Auto Notify Strength", "AutoNotifyStrength", LOOP_DELAY, function()
+    local notify = getRemote("Notify")
+    fireClientSignal(notify and notify.OnClientEvent,
+        "TrainRep",
+        {Gain = 2.75, Total = 1469.65, Multiplier = 2.75, Stat = "Strength", Type = "Strength"}
+    )
+end)
+
+addLoopToggle(LoopsSection, "Auto Notify Oasis", "AutoNotifyOasis", LOOP_DELAY, function()
+    local notify = getRemote("Notify")
+    fireClientSignal(notify and notify.OnClientEvent,
+        "OasisRep",
+        {Gain = 4, Pool = 2, Strength = 5.75, At = 2022.6498,
+            YouSpeed = 1.25, Speed = 5, Gym = 2, Theme = 1, YouStrength = 1.4375}
+    )
+end)
+
+LoopsSection:Separator("Session")
+addSignalToggle(LoopsSection, "Anti-AFK", "AntiAFK", function()
+    local idleConnection = LP.Idled:Connect(function()
+        pcall(function()
+            VirtualUser:CaptureController()
+            VirtualUser:ClickButton2(Vector2.new(0, 0))
+        end)
+    end)
+    safeNotify("Anti-AFK", "Idle prevention enabled.", 2, "success")
+    return function()
+        idleConnection:Disconnect()
+        if not unloaded then safeNotify("Anti-AFK", "Idle prevention disabled.", 2, "warning") end
+    end
+end)
+
+--==============================================================
+-- FLOATING TELEPORT BUTTONS
+--==============================================================
+local floatGui = Instance.new("ScreenGui")
+floatGui.Name = "NOVA_TrashTitanic_Float"
+floatGui.ResetOnSpawn = false
+floatGui.IgnoreGuiInset = true
+floatGui.DisplayOrder = 900
+floatGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+floatGui.Parent = PlayerGui
+
+local function makeFloatButton(label, screenPosition, worldPosition, accentColor)
+    local button = Instance.new("TextButton")
+    button.Name = "Float_" .. label:gsub("%W", "")
+    button.Size = UDim2.fromOffset(92, 38)
+    button.Position = screenPosition
+    button.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+    button.Text = label
+    button.TextColor3 = Color3.fromRGB(245, 250, 255)
+    button.Font = Enum.Font.GothamSemibold
+    button.TextSize = 12
+    button.BorderSizePixel = 0
+    button.AutoButtonColor = false
+    button.Parent = floatGui
+
+    local buttonCorner = Instance.new("UICorner")
+    buttonCorner.CornerRadius = UDim.new(0, 8)
+    buttonCorner.Parent = button
+
+    local stroke = Instance.new("UIStroke")
+    stroke.Color = accentColor
+    stroke.Thickness = 1.3
+    stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+    stroke.Parent = button
+
     local dragging = false
-    local dragStart, startPosition
-    dragHandle.InputBegan:Connect(function(input)
+    local moved = false
+    local dragInput = nil
+    local dragStart = nil
+    local startPosition = nil
+
+    trackConnection(button.InputBegan:Connect(function(input)
         if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
             dragging = true
+            moved = false
+            dragInput = input
             dragStart = input.Position
-            startPosition = root.Position
+            startPosition = button.Position
         end
-    end)
-    table.insert(window._connections, UserInputService.InputChanged:Connect(function(input)
-        if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+    end))
+
+    trackConnection(button.InputChanged:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+            dragInput = input
+        end
+    end))
+
+    trackConnection(UIS.InputChanged:Connect(function(input)
+        if dragging and (input == dragInput or input.UserInputType == Enum.UserInputType.Touch) then
             local delta = input.Position - dragStart
-            root.Position = UDim2.new(
+            if delta.Magnitude > 5 then moved = true end
+            button.Position = UDim2.new(
                 startPosition.X.Scale, startPosition.X.Offset + delta.X,
                 startPosition.Y.Scale, startPosition.Y.Offset + delta.Y
             )
         end
     end))
-    table.insert(window._connections, UserInputService.InputEnded:Connect(function(input)
+
+    trackConnection(UIS.InputEnded:Connect(function(input)
         if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
             dragging = false
         end
     end))
 
-    local resizing = false
-    local resizeStart, sizeStart
-    resizeGrip.InputBegan:Connect(function(input)
-        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-            resizing = true
-            resizeStart = input.Position
-            sizeStart = root.Size
+    button.Activated:Connect(function()
+        if dragging or moved then
+            moved = false
+            return
         end
-    end)
-    table.insert(window._connections, UserInputService.InputChanged:Connect(function(input)
-        if resizing and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
-            local delta = input.Position - resizeStart
-            local camera = workspace.CurrentCamera
-            local maxWidth = camera and math.max(270, math.min(440, (camera.ViewportSize.X - 24) / uiScale.Scale)) or 440
-            local maxHeight = camera and math.max(300, math.min(680, (camera.ViewportSize.Y - 70) / uiScale.Scale)) or 680
-            local width = math.clamp(sizeStart.X.Offset + delta.X / uiScale.Scale, 270, maxWidth)
-            local height = math.clamp(sizeStart.Y.Offset + delta.Y / uiScale.Scale, 300, maxHeight)
-            window._customSize = true
-            window._width = width
-            root.Size = UDim2.fromOffset(width, height)
-            body.Size = UDim2.new(1, 0, 1, -44)
-            window._bodyHeight = height - 44
-        end
-    end))
-    table.insert(window._connections, UserInputService.InputEnded:Connect(function(input)
-        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-            resizing = false
-        end
-    end))
-
-    function window:SetTitle(newTitle)
-        titleLabel.Text = tostring(newTitle or "NOVA")
-    end
-
-    function window:SetVisible(state)
-        screenGui.Enabled = state == true
-    end
-
-    function window:Toggle()
-        screenGui.Enabled = not screenGui.Enabled
-    end
-
-    function window:SetSize(width, height)
-        width = math.clamp(tonumber(width) or 300, 270, 440)
-        height = math.clamp(tonumber(height) or 388, 300, 680)
-        self._customSize = true
-        self._width = width
-        root.Size = UDim2.fromOffset(width, height)
-        body.Size = UDim2.new(1, 0, 1, -44)
-        self._bodyHeight = height - 44
-    end
-
-    function window:Section(sectionTitle)
-        local sectionFrame = create("Frame", {
-            Name = "Section_" .. tostring(sectionTitle),
-            BackgroundColor3 = Theme.Panel,
-            BorderSizePixel = 0,
-            ClipsDescendants = true,
-            Size = UDim2.new(1, 0, 0, 37),
-            Parent = body,
-        })
-        corner(sectionFrame, 7)
-        themeProperty(outline(sectionFrame, Theme.Stroke, 0.08, 1), "Color", "Stroke")
-
-        local sectionButton = create("TextButton", {
-            Name = "SectionButton",
-            AutoButtonColor = false,
-            BackgroundColor3 = Theme.Panel2,
-            BorderSizePixel = 0,
-            Size = UDim2.new(1, 0, 0, 37),
-            Font = Enum.Font.GothamSemibold,
-            Text = "",
-            Parent = sectionFrame,
-        })
-        corner(sectionButton, 7)
-        themeProperty(outline(sectionButton, Theme.StrokeSoft, 0.3, 1), "Color", "StrokeSoft")
-
-        local sectionName = makeLabel(sectionButton, sectionTitle, 13, Theme.Accent, Enum.Font.GothamSemibold)
-        sectionName.Position = UDim2.fromOffset(11, 0)
-        sectionName.Size = UDim2.new(1, -44, 1, 0)
-
-        local arrow = makeLabel(sectionButton, "⌄", 17, Theme.Muted, Enum.Font.GothamSemibold)
-        arrow.Position = UDim2.new(1, -31, 0, 0)
-        arrow.Size = UDim2.fromOffset(22, 36)
-        arrow.TextXAlignment = Enum.TextXAlignment.Center
-
-        local content = create("Frame", {
-            Name = "SectionContent",
-            BackgroundTransparency = 1,
-            BorderSizePixel = 0,
-            ClipsDescendants = true,
-            Position = UDim2.fromOffset(0, 37),
-            Size = UDim2.new(1, 0, 0, 0),
-            Parent = sectionFrame,
-        })
-        create("UIPadding", {
-            PaddingLeft = UDim.new(0, 5),
-            PaddingRight = UDim.new(0, 5),
-            PaddingTop = UDim.new(0, 6),
-            PaddingBottom = UDim.new(0, 7),
-            Parent = content,
-        })
-        local contentLayout = create("UIListLayout", {
-            Padding = UDim.new(0, 5),
-            SortOrder = Enum.SortOrder.LayoutOrder,
-            Parent = content,
-        })
-
-        local section = {
-            Window = window,
-            Frame = sectionFrame,
-            Content = content,
-            Layout = contentLayout,
-            Expanded = (#window.Sections == 0),
-        }
-        table.insert(window.Sections, section)
-
-        function section:_refresh()
-            if not sectionFrame.Parent then return end
-            local contentHeight = contentLayout.AbsoluteContentSize.Y + 13
-            if self.Expanded then
-                content.Size = UDim2.new(1, 0, 0, contentHeight)
-                sectionFrame.Size = UDim2.new(1, 0, 0, 37 + contentHeight)
-            else
-                content.Size = UDim2.new(1, 0, 0, 0)
-                sectionFrame.Size = UDim2.new(1, 0, 0, 37)
-            end
-            sectionName.TextColor3 = self.Expanded and Theme.Accent or Theme.Muted
-        end
-
-        function section:_row(height, name)
-            local row = create("Frame", {
-                Name = name or "Element",
-                BackgroundTransparency = 1,
-                BorderSizePixel = 0,
-                Size = UDim2.new(1, 0, 0, height),
-                Parent = content,
-            })
-            self:_refresh()
-            return row
-        end
-
-        registerThemeUpdater(function()
-            if sectionFrame.Parent then section:_refresh() end
-        end, sectionFrame)
-        contentLayout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
-            section:_refresh()
-        end)
-        sectionButton.Activated:Connect(function()
-            section.Expanded = not section.Expanded
-            section:_refresh()
-            tween(arrow, {Rotation = section.Expanded and 180 or 0}, 0.16)
-        end)
-        section:_refresh()
-
-        function section:Label(text)
-            local row = self:_row(27, "Label")
-            local label = makeLabel(row, text, 12, Theme.Muted)
-            label.Position = UDim2.fromOffset(7, 0)
-            label.Size = UDim2.new(1, -14, 1, 0)
-            label.TextWrapped = true
-            return label
-        end
-
-        function section:Paragraph(text, options)
-            options = options or {}
-            local lines = math.clamp(tonumber(options.Lines) or 3, 2, 8)
-            local row = self:_row(lines * 17 + 12, "Paragraph")
-            local panel = create("Frame", {
-                BackgroundColor3 = Theme.Panel2,
-                BorderSizePixel = 0,
-                Position = UDim2.fromOffset(2, 1),
-                Size = UDim2.new(1, -4, 1, -2),
-                Parent = row,
-            })
-            corner(panel, 6)
-            themeProperty(outline(panel, Theme.StrokeSoft, 0.25, 1), "Color", "StrokeSoft")
-            local label = makeLabel(panel, text, 11, Theme.Muted)
-            label.Position = UDim2.fromOffset(9, 5)
-            label.Size = UDim2.new(1, -18, 1, -10)
-            label.TextWrapped = true
-            label.TextYAlignment = Enum.TextYAlignment.Top
-            return label
-        end
-
-        function section:Separator()
-            local row = self:_row(13, "Separator")
-            local line = create("Frame", {
-                BackgroundColor3 = Theme.StrokeSoft,
-                BorderSizePixel = 0,
-                Position = UDim2.new(0, 7, 0.5, 0),
-                Size = UDim2.new(1, -14, 0, 1),
-                Parent = row,
-            })
-            themeProperty(line, "BackgroundColor3", "StrokeSoft")
-            return line
-        end
-
-        function section:Image(asset, options)
-            options = options or {}
-            local height = math.clamp(tonumber(options.Height) or 110, 45, 240)
-            local row = self:_row(height + 6, "Image")
-            local imageId = tostring(asset or "")
-            if imageId ~= "" and not string.find(imageId, "rbxassetid://", 1, true) and tonumber(imageId) then
-                imageId = "rbxassetid://" .. imageId
-            end
-            local image = create("ImageLabel", {
-                BackgroundColor3 = Theme.Panel2,
-                BorderSizePixel = 0,
-                Position = UDim2.fromOffset(3, 3),
-                Size = UDim2.new(1, -6, 1, -6),
-                ScaleType = options.ScaleType or Enum.ScaleType.Fit,
-                Image = imageId,
-                Parent = row,
-            })
-            corner(image, 6)
-            themeProperty(outline(image, Theme.Stroke, 0.15, 1), "Color", "Stroke")
-            return image
-        end
-
-        function section:Button(text, callback)
-            local row = self:_row(36, "Button")
-            local button = makeButton(row, text, UDim2.new(1, 0, 1, 0))
-            button.TextSize = 13
-            button.Activated:Connect(function()
-                if callback then
-                    local ok, err = pcall(callback)
-                    if not ok then warn("[NOVA UI] Button callback error: " .. tostring(err)) end
-                end
-                tween(button, {BackgroundColor3 = Theme.AccentSoft}, 0.08)
-                task.delay(0.12, function()
-                    if button and button.Parent then tween(button, {BackgroundColor3 = Theme.Element}, 0.16) end
+        local character = LP.Character
+        if character then
+            local ok = pcall(function()
+                character:PivotTo(CFrame.new(worldPosition))
+            end)
+            if ok then
+                local oldColor = stroke.Color
+                stroke.Color = Color3.fromRGB(64, 214, 140)
+                task.delay(0.25, function()
+                    if stroke and stroke.Parent then stroke.Color = oldColor end
                 end)
-            end)
-            return button
-        end
-
-        function section:Toggle(text, options, callback)
-            options = options or {}
-            local flag = getFlag(options)
-            local location = getLocation(options)
-            local default = options.Default
-            if default == nil then default = false end
-            location[flag] = default == true
-
-            local row = self:_row(37, "Toggle")
-            local label = makeLabel(row, text, 12, Theme.Text)
-            label.Position = UDim2.fromOffset(8, 0)
-            label.Size = UDim2.new(1, -78, 1, 0)
-
-            local switch = create("Frame", {
-                BackgroundColor3 = location[flag] and Theme.Accent or Theme.Element,
-                BorderSizePixel = 0,
-                Position = UDim2.new(1, -55, 0.5, -10),
-                Size = UDim2.fromOffset(44, 20),
-                Parent = row,
-            })
-            corner(switch, 10)
-            themeProperty(outline(switch, Theme.StrokeSoft, 0.12, 1), "Color", "StrokeSoft")
-            local knob = create("Frame", {
-                BackgroundColor3 = Color3.fromRGB(246, 250, 252),
-                BorderSizePixel = 0,
-                Position = location[flag] and UDim2.new(1, -18, 0, 2) or UDim2.fromOffset(2, 2),
-                Size = UDim2.fromOffset(16, 16),
-                Parent = switch,
-            })
-            corner(knob, 9)
-            local hitbox = create("TextButton", {
-                AutoButtonColor = false,
-                BackgroundTransparency = 1,
-                Size = UDim2.fromScale(1, 1),
-                Text = "",
-                Parent = switch,
-            })
-
-            local function update(value, notify)
-                location[flag] = value == true
-                tween(switch, {BackgroundColor3 = location[flag] and Theme.Accent or Theme.Element}, 0.14)
-                tween(knob, {Position = location[flag] and UDim2.new(1, -18, 0, 2) or UDim2.fromOffset(2, 2)}, 0.14)
-                if notify then fireCallback(callback, location[flag]) end
             end
-            registerThemeUpdater(function()
-                if switch.Parent then switch.BackgroundColor3 = location[flag] and Theme.Accent or Theme.Element end
-            end, switch)
-            hitbox.Activated:Connect(function() update(not location[flag], true) end)
-            label.InputBegan:Connect(function(input)
-                if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-                    update(not location[flag], true)
-                end
-            end)
-            return {
-                Set = function(_, value) update(value, false) end,
-                Get = function() return location[flag] end,
-                Object = row,
-            }
-        end
-
-        function section:Slider(text, options, callback)
-            options = options or {}
-            local flag = getFlag(options)
-            local location = getLocation(options)
-            local low = tonumber(options.Min) or 0
-            local high = tonumber(options.Max) or 100
-            if low > high then low, high = high, low end
-            local precise = options.Precise == true
-            local step = tonumber(options.Step) or (precise and 0.01 or 1)
-            if step <= 0 then step = 1 end
-            local default = tonumber(options.Default)
-            if default == nil then default = low end
-            default = math.clamp(default, low, high)
-
-            local row = self:_row(60, "Slider")
-            local nameLabel = makeLabel(row, text, 12, Theme.Text)
-            nameLabel.Position = UDim2.fromOffset(8, 1)
-            nameLabel.Size = UDim2.new(0.68, 0, 0, 23)
-            local valueBox = create("TextBox", {
-                BackgroundColor3 = Theme.Panel2,
-                BorderSizePixel = 0,
-                ClearTextOnFocus = false,
-                Font = Enum.Font.GothamSemibold,
-                Position = UDim2.new(1, -64, 0, 1),
-                Size = UDim2.fromOffset(55, 22),
-                Text = formatNumber(default),
-                TextColor3 = Theme.Text,
-                TextSize = 11,
-                TextXAlignment = Enum.TextXAlignment.Center,
-                Parent = row,
-            })
-            corner(valueBox, 5)
-            themeProperty(outline(valueBox, Theme.StrokeSoft, 0.2, 1), "Color", "StrokeSoft")
-
-            local track = create("Frame", {
-                BackgroundColor3 = Theme.Element,
-                BorderSizePixel = 0,
-                Position = UDim2.new(0, 8, 0, 39),
-                Size = UDim2.new(1, -16, 0, 6),
-                Parent = row,
-            })
-            corner(track, 4)
-            local fill = create("Frame", {
-                BackgroundColor3 = Theme.Accent,
-                BorderSizePixel = 0,
-                Size = UDim2.new(0, 0, 1, 0),
-                Parent = track,
-            })
-            corner(fill, 4)
-            themeProperty(fill, "BackgroundColor3", "Accent")
-            local knob = create("Frame", {
-                AnchorPoint = Vector2.new(0.5, 0.5),
-                BackgroundColor3 = Theme.Text,
-                BorderSizePixel = 0,
-                Position = UDim2.new(0, 0, 0.5, 0),
-                Size = UDim2.fromOffset(13, 13),
-                Parent = track,
-            })
-            corner(knob, 8)
-            themeProperty(outline(knob, Theme.Accent, 0, 1.2), "Color", "Accent")
-
-            local function setValue(value, notify)
-                value = math.clamp(tonumber(value) or low, low, high)
-                value = low + math.floor(((value - low) / step) + 0.5) * step
-                value = math.clamp(value, low, high)
-                if not precise then value = math.floor(value + 0.5) end
-                value = math.floor(value * 100 + 0.5) / 100
-                local percent = high == low and 0 or (value - low) / (high - low)
-                location[flag] = value
-                valueBox.Text = formatNumber(value)
-                tween(fill, {Size = UDim2.new(percent, 0, 1, 0)}, 0.07)
-                tween(knob, {Position = UDim2.new(percent, 0, 0.5, 0)}, 0.07)
-                if notify then fireCallback(callback, value) end
-            end
-            local function updateFromInput(input)
-                local percent = math.clamp((input.Position.X - track.AbsolutePosition.X) / math.max(track.AbsoluteSize.X, 1), 0, 1)
-                setValue(low + (high - low) * percent, true)
-            end
-            local draggingSlider = false
-            track.InputBegan:Connect(function(input)
-                if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-                    draggingSlider = true
-                    updateFromInput(input)
-                end
-            end)
-            table.insert(window._connections, UserInputService.InputChanged:Connect(function(input)
-                if draggingSlider and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
-                    updateFromInput(input)
-                end
-            end))
-            table.insert(window._connections, UserInputService.InputEnded:Connect(function(input)
-                if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-                    draggingSlider = false
-                end
-            end))
-            valueBox.FocusLost:Connect(function()
-                local parsed = tonumber(valueBox.Text)
-                if parsed then setValue(parsed, true) else setValue(location[flag], false) end
-            end)
-            setValue(default, false)
-            return {
-                Set = function(_, value) setValue(value, false) end,
-                Get = function() return location[flag] end,
-                Object = row,
-            }
-        end
-
-        function section:Box(text, options, callback)
-            options = options or {}
-            local flag = getFlag(options)
-            local location = getLocation(options)
-            local valueType = options.Type or "string"
-            local default = options.Default
-            if default == nil then default = valueType == "number" and 0 or "" end
-            location[flag] = default
-
-            local row = self:_row(38, "Textbox")
-            local label = makeLabel(row, text, 12, Theme.Text)
-            label.Position = UDim2.fromOffset(8, 0)
-            label.Size = UDim2.new(0.47, 0, 1, 0)
-            local box = create("TextBox", {
-                BackgroundColor3 = Theme.Element,
-                BorderSizePixel = 0,
-                ClearTextOnFocus = false,
-                Font = Enum.Font.Gotham,
-                PlaceholderText = options.Placeholder or "Enter value...",
-                Position = UDim2.new(0.48, 0, 0.11, 0),
-                Size = UDim2.new(0.51, -3, 0.78, 0),
-                Text = tostring(default),
-                TextColor3 = Theme.Text,
-                TextSize = 11,
-                Parent = row,
-            })
-            corner(box, 5)
-            themeProperty(outline(box, Theme.StrokeSoft, 0.15, 1), "Color", "StrokeSoft")
-            box.FocusLost:Connect(function()
-                local value = box.Text
-                if valueType == "number" then
-                    value = tonumber(value)
-                    if value == nil then value = tonumber(default) or 0 end
-                    if options.Min ~= nil then value = math.max(value, tonumber(options.Min) or value) end
-                    if options.Max ~= nil then value = math.min(value, tonumber(options.Max) or value) end
-                    box.Text = tostring(value)
-                else
-                    value = tostring(value)
-                end
-                location[flag] = value
-                fireCallback(callback, value)
-            end)
-            return {
-                Set = function(_, value)
-                    box.Text = tostring(value)
-                    location[flag] = value
-                end,
-                Get = function() return location[flag] end,
-                Object = row,
-            }
-        end
-
-        function section:Dropdown(text, options, callback)
-            options = options or {}
-            local flag = getFlag(options)
-            local location = getLocation(options)
-            local dropdownType = options.Type or "Normal"
-            local multi = dropdownType == "Toggle" or dropdownType == "Multi"
-            local choices = {}
-            local optionButtons = {}
-            local opened = false
-            local maxVisible = math.clamp(tonumber(options.MaxVisible) or 4, 2, 8)
-
-            local function normalizeChoices(list)
-                local result = {}
-                if type(list) ~= "table" then return result end
-                if #list > 0 then
-                    for _, item in ipairs(list) do table.insert(result, tostring(item)) end
-                else
-                    for key, value in pairs(list) do
-                        table.insert(result, tostring(value == true and key or value))
-                    end
-                    table.sort(result)
-                end
-                return result
-            end
-            choices = normalizeChoices(options.list)
-            if multi then
-                location[flag] = cloneArray(options.Default)
-            else
-                location[flag] = options.Default ~= nil and tostring(options.Default) or ""
-            end
-
-            local row = self:_row(42, "Dropdown")
-            local nameLabel = makeLabel(row, text, 12, Theme.Text)
-            nameLabel.Position = UDim2.fromOffset(8, 0)
-            nameLabel.Size = UDim2.new(0.43, 0, 0, 40)
-
-            local selectedButton = makeButton(row, "Select...   ▾", UDim2.new(0.55, -2, 0, 29))
-            selectedButton.Position = UDim2.new(0.44, 0, 0, 5)
-            selectedButton.TextSize = 11
-            selectedButton.TextTruncate = Enum.TextTruncate.AtEnd
-
-            local searchBox = create("TextBox", {
-                BackgroundColor3 = Theme.Element,
-                BorderSizePixel = 0,
-                ClearTextOnFocus = false,
-                Font = Enum.Font.Gotham,
-                PlaceholderText = "Search options...",
-                Position = UDim2.new(0, 5, 0, 42),
-                Size = UDim2.new(1, -10, 0, 27),
-                Text = "",
-                TextColor3 = Theme.Text,
-                TextSize = 11,
-                Visible = false,
-                Parent = row,
-            })
-            corner(searchBox, 5)
-            themeProperty(outline(searchBox, Theme.StrokeSoft, 0.16, 1), "Color", "StrokeSoft")
-
-            local optionsFrame = create("ScrollingFrame", {
-                Active = true,
-                AutomaticCanvasSize = Enum.AutomaticSize.Y,
-                BackgroundColor3 = Theme.Panel2,
-                BorderSizePixel = 0,
-                CanvasSize = UDim2.new(0, 0, 0, 0),
-                Position = UDim2.new(0, 5, 0, 74),
-                ScrollBarImageColor3 = Theme.Accent,
-                ScrollBarThickness = 3,
-                Size = UDim2.new(1, -10, 0, 0),
-                Visible = false,
-                Parent = row,
-            })
-            corner(optionsFrame, 6)
-            themeProperty(outline(optionsFrame, Theme.Stroke, 0.1, 1), "Color", "Stroke")
-            themeProperty(optionsFrame, "ScrollBarImageColor3", "Accent")
-            create("UIPadding", {
-                PaddingTop = UDim.new(0, 3),
-                PaddingBottom = UDim.new(0, 3),
-                PaddingLeft = UDim.new(0, 3),
-                PaddingRight = UDim.new(0, 3),
-                Parent = optionsFrame,
-            })
-            create("UIListLayout", {
-                Padding = UDim.new(0, 3),
-                SortOrder = Enum.SortOrder.LayoutOrder,
-                Parent = optionsFrame,
-            })
-
-            local function isSelected(choice)
-                if multi then return table.find(location[flag], choice) ~= nil end
-                return location[flag] == choice
-            end
-
-            local function updateCaption()
-                local display
-                if multi then
-                    display = #location[flag] > 0 and table.concat(location[flag], ", ") or "None"
-                else
-                    display = location[flag] ~= "" and tostring(location[flag]) or "Select..."
-                end
-                if #display > 22 then display = string.sub(display, 1, 19) .. "..." end
-                selectedButton.Text = display .. (opened and "   ▴" or "   ▾")
-            end
-
-            local function refreshOptions()
-                local search = string.lower(searchBox.Text or "")
-                for _, entry in ipairs(optionButtons) do
-                    local matches = search == "" or string.find(string.lower(entry.Value), search, 1, true) ~= nil
-                    entry.Button.Visible = matches
-                    local active = isSelected(entry.Value)
-                    entry.Button.BackgroundColor3 = active and Theme.AccentSoft or Theme.Element
-                    entry.Button.TextColor3 = active and Theme.Accent or Theme.Text
-                end
-            end
-
-            local function choose(choice)
-                if multi then
-                    local selected = cloneArray(location[flag])
-                    local found = table.find(selected, choice)
-                    if found then table.remove(selected, found) else table.insert(selected, choice) end
-                    location[flag] = selected
-                    fireCallback(callback, cloneArray(selected))
-                else
-                    location[flag] = choice
-                    fireCallback(callback, choice)
-                    opened = false
-                    searchBox.Visible = false
-                    optionsFrame.Visible = false
-                    row.Size = UDim2.new(1, 0, 0, 42)
-                end
-                updateCaption()
-                refreshOptions()
-                self:_refresh()
-            end
-
-            local function buildOptions()
-                for _, entry in ipairs(optionButtons) do
-                    if entry.Button then entry.Button:Destroy() end
-                end
-                table.clear(optionButtons)
-                for index, choice in ipairs(choices) do
-                    local optionButton = makeButton(optionsFrame, choice, UDim2.new(1, -2, 0, 25))
-                    optionButton.LayoutOrder = index
-                    optionButton.TextXAlignment = Enum.TextXAlignment.Left
-                    optionButton.TextSize = 11
-                    create("UIPadding", {PaddingLeft = UDim.new(0, 8), Parent = optionButton})
-                    table.insert(optionButtons, {Value = choice, Button = optionButton})
-                    optionButton.Activated:Connect(function() choose(choice) end)
-                end
-                local listHeight = math.max(29, math.min(#choices, maxVisible) * 28 + 8)
-                optionsFrame.Size = UDim2.new(1, -10, 0, listHeight)
-                refreshOptions()
-            end
-
-            local function setOpen(state)
-                opened = state == true
-                searchBox.Visible = opened
-                optionsFrame.Visible = opened
-                if opened then searchBox.Text = "" end
-                local listHeight = math.max(29, math.min(#choices, maxVisible) * 28 + 8)
-                row.Size = UDim2.new(1, 0, 0, opened and (74 + listHeight) or 42)
-                updateCaption()
-                refreshOptions()
-                self:_refresh()
-            end
-
-            selectedButton.Activated:Connect(function() setOpen(not opened) end)
-            registerThemeUpdater(function()
-                if row.Parent then refreshOptions(); selectedButton.BackgroundColor3 = Theme.Element end
-            end, row)
-            searchBox:GetPropertyChangedSignal("Text"):Connect(refreshOptions)
-            buildOptions()
-            updateCaption()
-
-            local handle = {
-                Object = row,
-                Get = function()
-                    if multi then return cloneArray(location[flag]) end
-                    return location[flag]
-                end,
-                Set = function(_, value)
-                    if multi then
-                        location[flag] = cloneArray(value)
-                    else
-                        location[flag] = tostring(value or "")
-                    end
-                    updateCaption()
-                    refreshOptions()
-                end,
-                Open = function() setOpen(true) end,
-                Close = function() setOpen(false) end,
-                AddOption = function(_, value)
-                    value = tostring(value)
-                    if not table.find(choices, value) then
-                        table.insert(choices, value)
-                        buildOptions()
-                        if opened then setOpen(true) end
-                    end
-                end,
-                RemoveOption = function(_, value)
-                    value = tostring(value)
-                    local index = table.find(choices, value)
-                    if index then table.remove(choices, index) end
-                    if multi then
-                        local selected = cloneArray(location[flag])
-                        local selectedIndex = table.find(selected, value)
-                        if selectedIndex then table.remove(selected, selectedIndex) end
-                        location[flag] = selected
-                    elseif location[flag] == value then
-                        location[flag] = ""
-                    end
-                    buildOptions()
-                    updateCaption()
-                    if opened then setOpen(true) end
-                end,
-                SetOptions = function(_, newList)
-                    choices = normalizeChoices(newList)
-                    if multi then
-                        local kept = {}
-                        for _, selected in ipairs(location[flag]) do
-                            if table.find(choices, selected) then table.insert(kept, selected) end
-                        end
-                        location[flag] = kept
-                    elseif location[flag] ~= "" and not table.find(choices, location[flag]) then
-                        location[flag] = ""
-                    end
-                    buildOptions()
-                    updateCaption()
-                    if opened then setOpen(true) end
-                end,
-                Refresh = function() buildOptions(); updateCaption() end,
-                Clear = function()
-                    location[flag] = multi and {} or ""
-                    updateCaption()
-                    refreshOptions()
-                end,
-            }
-            return handle
-        end
-
-        function section:Bind(text, options, callback)
-            options = options or {}
-            local flag = getFlag(options)
-            local location = getLocation(options)
-            local default = parseKey(options.Default)
-            location[flag] = default
-
-            local row = self:_row(38, "Bind")
-            local label = makeLabel(row, text, 12, Theme.Text)
-            label.Position = UDim2.fromOffset(8, 0)
-            label.Size = UDim2.new(0.55, 0, 1, 0)
-            local bindButton = makeButton(row, default ~= Enum.KeyCode.Unknown and default.Name or "None", UDim2.new(0, 92, 0, 26))
-            bindButton.Position = UDim2.new(1, -100, 0.5, -13)
-            bindButton.TextSize = 11
-
-            local listening = false
-            bindButton.Activated:Connect(function()
-                listening = true
-                bindButton.Text = "Press key..."
-                tween(bindButton, {BackgroundColor3 = Theme.AccentSoft}, 0.12)
-            end)
-
-            local connection = UserInputService.InputBegan:Connect(function(input, processed)
-                if listening then
-                    if input.KeyCode == Enum.KeyCode.Escape then
-                        location[flag] = Enum.KeyCode.Unknown
-                    elseif input.KeyCode ~= Enum.KeyCode.Unknown then
-                        location[flag] = input.KeyCode
-                    elseif input.UserInputType == Enum.UserInputType.MouseButton1
-                        or input.UserInputType == Enum.UserInputType.MouseButton2
-                        or input.UserInputType == Enum.UserInputType.MouseButton3 then
-                        location[flag] = input.UserInputType
-                    end
-                    listening = false
-                    local key = location[flag]
-                    bindButton.Text = key == Enum.KeyCode.Unknown and "None" or key.Name
-                    tween(bindButton, {BackgroundColor3 = Theme.Element}, 0.12)
-                    return
-                end
-                if processed then return end
-                local key = location[flag]
-                local matched = (typeof(key) == "EnumItem" and key.EnumType == Enum.KeyCode and input.KeyCode == key)
-                    or (typeof(key) == "EnumItem" and key.EnumType == Enum.UserInputType and input.UserInputType == key)
-                if key ~= Enum.KeyCode.Unknown and matched then fireCallback(callback) end
-            end)
-            table.insert(window._connections, connection)
-
-            return {
-                Set = function(_, key)
-                    if type(key) == "string" then key = parseKey(key) end
-                    location[flag] = key or Enum.KeyCode.Unknown
-                    bindButton.Text = location[flag] == Enum.KeyCode.Unknown and "None" or location[flag].Name
-                end,
-                Get = function() return location[flag] end,
-                Object = row,
-            }
-        end
-
-        function section:ColorPicker(text, options, callback)
-            options = options or {}
-            local flag = getFlag(options)
-            local location = getLocation(options)
-            local initial = options.Default
-            local opacity = tonumber(options.Opacity) or 1
-            if typeof(initial) == "table" then
-                opacity = tonumber(initial.Opacity) or opacity
-                initial = initial.Colour or initial.Color
-            end
-            if typeof(initial) ~= "Color3" then initial = Theme.Accent end
-            if opacity > 1 then opacity = opacity / 100 end
-            opacity = math.clamp(opacity, 0, 1)
-            location[flag] = {Colour = initial, Opacity = opacity}
-
-            local row = self:_row(43, "ColorPicker")
-            local label = makeLabel(row, text, 12, Theme.Text)
-            label.Position = UDim2.fromOffset(8, 0)
-            label.Size = UDim2.new(1, -90, 0, 40)
-            -- This is deliberately not created with makeButton(): makeButton's hover
-            -- behavior changes its background and would overwrite the selected color.
-            local preview = create("TextButton", {
-                AutoButtonColor = false,
-                BackgroundColor3 = initial,
-                BackgroundTransparency = 1 - opacity,
-                BorderSizePixel = 0,
-                Position = UDim2.new(1, -73, 0, 7),
-                Size = UDim2.fromOffset(64, 27),
-                Text = "",
-                Parent = row,
-            })
-            corner(preview, 6)
-            themeProperty(outline(preview, Theme.Stroke, 0, 1), "Color", "Stroke")
-
-            local editor = create("Frame", {
-                BackgroundColor3 = Theme.Panel2,
-                BorderSizePixel = 0,
-                Position = UDim2.new(0, 4, 0, 45),
-                Size = UDim2.new(1, -8, 0, 82),
-                Visible = false,
-                Parent = row,
-            })
-            corner(editor, 6)
-            themeProperty(outline(editor, Theme.Stroke, 0.1, 1), "Color", "Stroke")
-
-            local function makeInput(placeholder, position, size, value)
-                local box = create("TextBox", {
-                    BackgroundColor3 = Theme.Element,
-                    BorderSizePixel = 0,
-                    ClearTextOnFocus = false,
-                    Font = Enum.Font.Gotham,
-                    PlaceholderText = placeholder,
-                    Position = position,
-                    Size = size,
-                    Text = tostring(value or ""),
-                    TextColor3 = Theme.Text,
-                    TextSize = 10,
-                    TextXAlignment = Enum.TextXAlignment.Center,
-                    Parent = editor,
-                })
-                corner(box, 4)
-                themeProperty(outline(box, Theme.StrokeSoft, 0.2, 1), "Color", "StrokeSoft")
-                return box
-            end
-
-            local hexBox = makeInput("HEX", UDim2.fromOffset(6, 7), UDim2.fromOffset(56, 23), hexFromColor(initial))
-            local redBox = makeInput("R", UDim2.fromOffset(67, 7), UDim2.fromOffset(33, 23), math.floor(initial.R * 255 + 0.5))
-            local greenBox = makeInput("G", UDim2.fromOffset(105, 7), UDim2.fromOffset(33, 23), math.floor(initial.G * 255 + 0.5))
-            local blueBox = makeInput("B", UDim2.fromOffset(143, 7), UDim2.fromOffset(33, 23), math.floor(initial.B * 255 + 0.5))
-            local opacityBox = makeInput("100%", UDim2.new(1, -62, 0, 7), UDim2.fromOffset(55, 23), math.floor(opacity * 100 + 0.5) .. "%")
-
-            local palette = {
-                Color3.fromRGB(54, 202, 244), Color3.fromRGB(34, 165, 220),
-                Color3.fromRGB(69, 139, 255), Color3.fromRGB(163, 112, 255),
-                Color3.fromRGB(77, 207, 143), Color3.fromRGB(239, 190, 78),
-                Color3.fromRGB(239, 83, 91), Color3.fromRGB(235, 240, 246),
-            }
-            local function updateBoxes(color)
-                hexBox.Text = hexFromColor(color)
-                redBox.Text = tostring(math.floor(color.R * 255 + 0.5))
-                greenBox.Text = tostring(math.floor(color.G * 255 + 0.5))
-                blueBox.Text = tostring(math.floor(color.B * 255 + 0.5))
-            end
-            local function setColor(color, notify)
-                if typeof(color) ~= "Color3" then return end
-                location[flag].Colour = color
-                preview.BackgroundColor3 = color
-                preview.BackgroundTransparency = 1 - location[flag].Opacity
-                updateBoxes(color)
-                if notify then fireCallback(callback, color, location[flag].Opacity) end
-            end
-            local function setOpacity(value, notify)
-                value = math.clamp(tonumber(value) or 1, 0, 1)
-                location[flag].Opacity = value
-                preview.BackgroundTransparency = 1 - value
-                opacityBox.Text = tostring(math.floor(value * 100 + 0.5)) .. "%"
-                if notify then fireCallback(callback, location[flag].Colour, location[flag].Opacity) end
-            end
-            local function commitRGB()
-                local r = math.clamp(tonumber(redBox.Text) or 0, 0, 255)
-                local g = math.clamp(tonumber(greenBox.Text) or 0, 0, 255)
-                local b = math.clamp(tonumber(blueBox.Text) or 0, 0, 255)
-                setColor(Color3.fromRGB(r, g, b), true)
-            end
-            hexBox.FocusLost:Connect(function()
-                local color = colorFromHex(hexBox.Text)
-                if color then setColor(color, true) else updateBoxes(location[flag].Colour) end
-            end)
-            redBox.FocusLost:Connect(commitRGB)
-            greenBox.FocusLost:Connect(commitRGB)
-            blueBox.FocusLost:Connect(commitRGB)
-            opacityBox.FocusLost:Connect(function()
-                local value = tonumber(opacityBox.Text:gsub("%%", ""))
-                if value then
-                    if value > 1 then value = value / 100 end
-                    setOpacity(value, true)
-                else
-                    setOpacity(location[flag].Opacity, false)
-                end
-            end)
-
-            for index, color in ipairs(palette) do
-                local chip = create("TextButton", {
-                    AutoButtonColor = false,
-                    BackgroundColor3 = color,
-                    BorderSizePixel = 0,
-                    Position = UDim2.fromOffset(7 + ((index - 1) * 29), 42),
-                    Size = UDim2.fromOffset(21, 21),
-                    Text = "",
-                    Parent = editor,
-                })
-                corner(chip, 5)
-                outline(chip, Theme.StrokeSoft, 0.15, 1)
-                chip.Activated:Connect(function() setColor(color, true) end)
-            end
-
-            local opened = false
-            preview.Activated:Connect(function()
-                opened = not opened
-                editor.Visible = opened
-                row.Size = UDim2.new(1, 0, 0, opened and 132 or 43)
-                self:_refresh()
-            end)
-            return {
-                Set = function(_, value)
-                    if typeof(value) == "Color3" then
-                        setColor(value, false)
-                    elseif type(value) == "table" then
-                        local color = value.Colour or value.Color
-                        if typeof(color) == "Color3" then setColor(color, false) end
-                        if value.Opacity ~= nil then setOpacity(value.Opacity, false) end
-                    end
-                end,
-                SetOpacity = function(_, value) setOpacity(value, false) end,
-                Get = function() return location[flag].Colour end,
-                GetData = function() return {Colour = location[flag].Colour, Opacity = location[flag].Opacity} end,
-                Object = row,
-            }
-        end
-
-        -- Alternative name for scripts that prefer Keybind over Bind.
-        section.Keybind = section.Bind
-        return section
-    end
-
-    function window:Destroy()
-        for _, connection in ipairs(self._connections) do
-            pcall(function() connection:Disconnect() end)
-        end
-        if self.Gui then self.Gui:Destroy() end
-        for index, existing in ipairs(Library.windows) do
-            if existing == self then
-                table.remove(Library.windows, index)
-                break
-            end
-        end
-    end
-
-    -- Close hides rather than destroys; use window:SetVisible(true) to reopen it.
-    closeButton.Activated:Connect(function() window:SetVisible(false) end)
-    collapseButton.Activated:Connect(function()
-        window.Collapsed = not window.Collapsed
-        if window.Collapsed then
-            body.Visible = false
-            resizeGrip.Visible = false
-            tween(root, {Size = UDim2.fromOffset(window._width, 39)}, 0.16)
-            collapseButton.Text = "+"
-        else
-            body.Visible = true
-            resizeGrip.Visible = true
-            local bodyHeight = window._bodyHeight or 344
-            tween(root, {Size = UDim2.fromOffset(window._width, bodyHeight + 44)}, 0.16)
-            collapseButton.Text = "−"
         end
     end)
 
-    table.insert(self.windows, window)
-    return window
+    return button
 end
 
-function Library:Destroy()
-    for _, window in ipairs(table.clone(self.windows)) do
-        window:Destroy()
+makeFloatButton("Sell", UDim2.new(1, -108, 0.5, -46), Vector3.new(202, 4, -31), Color3.fromRGB(0, 208, 255))
+makeFloatButton("Trash", UDim2.new(1, -108, 0.5, 4), Vector3.new(-65, 3, -30), Color3.fromRGB(255, 157, 72))
+
+TeleportSection:Toggle("Show Floating Buttons", {flag = "ShowFloatBtns", Default = true}, function(state)
+    floatGui.Enabled = state
+end)
+
+TeleportSection:Button("Teleport to Sell", function()
+    local character = LP.Character
+    if character then pcall(function() character:PivotTo(CFrame.new(202, 4, -31)) end) end
+end)
+
+TeleportSection:Button("Teleport to Trash", function()
+    local character = LP.Character
+    if character then pcall(function() character:PivotTo(CFrame.new(-65, 3, -30)) end) end
+end)
+
+--==============================================================
+-- THEME / SETTINGS
+--==============================================================
+ThemeSection:Dropdown("Accent Preset", {
+    flag = "ThemePreset",
+    list = {"Cyan", "Sky", "Blue", "Purple", "Pink", "Red", "Orange", "Green", "White"},
+    Type = "Normal",
+    Default = "Cyan",
+    MaxVisible = 5,
+}, function(presetName)
+    Library:SetPreset(presetName)
+end)
+
+ThemeSection:ColorPicker("Custom Accent Color", {
+    flag = "CustomAccent",
+    Default = Library:GetAccentColor(),
+    Opacity = 1,
+}, function(color)
+    Library:SetAccentColor(color)
+end)
+
+ThemeSection:Button("Reset Accent to Cyan", function()
+    Library:ResetAccent()
+    safeNotify("Theme", "Accent reset to Cyan.", 2, "success")
+end)
+
+ThemeSection:Bind("Toggle UI Visibility", {
+    flag = "ToggleUIKey",
+    Default = "RightShift",
+    Mode = "Toggle",
+}, function()
+    if Window and Window.Toggle then Window:Toggle() end
+end)
+
+ThemeSection:Button("Unload NOVA", function()
+    if Window and Window.Destroy then
+        Window:Destroy()
+    elseif Library and Library.Destroy then
+        Library:Destroy()
     end
-    if NotificationGui then
-        NotificationGui:Destroy()
-        NotificationGui = nil
-        NotificationHolder = nil
+end)
+
+--==============================================================
+-- LIVE STATUS + PLAYER LIST REFRESH
+--==============================================================
+local statusThread = task.spawn(function()
+    while not unloaded do
+        local amount = nil
+        if getCurrentBagAmount then
+            local ok, result = pcall(getCurrentBagAmount)
+            if ok then amount = result end
+        end
+        currentBagAmount = amount ~= nil and tostring(amount) or "--"
+        if liveStatusLabel and liveStatusLabel.Set then
+            pcall(function()
+                liveStatusLabel:Set("Status: " .. currentStatus .. " | Bag: " .. currentBagAmount)
+            end)
+        end
+        task.wait(0.5)
     end
+end)
+
+-- Refresh dropdown periodically too, in case the PlayerAdded event happens before the
+-- dropdown has been created or a player changes their username/display setup.
+local playerRefreshThread = task.spawn(function()
+    while not unloaded do
+        refreshPlayerOptions()
+        task.wait(2)
+    end
+end)
+
+--==============================================================
+-- CLEAN UNLOAD
+--==============================================================
+local function cleanupRuntime()
+    if unloaded then return end
+    unloaded = true
+    setStatus("Unloaded")
+
+    for index = #managedStops, 1, -1 do
+        local stop = managedStops[index]
+        pcall(stop)
+    end
+    table.clear(managedStops)
+
+    for _, connection in ipairs(runtimeConnections) do
+        pcall(function() connection:Disconnect() end)
+    end
+    table.clear(runtimeConnections)
+
+    if floatGui and floatGui.Parent then
+        pcall(function() floatGui:Destroy() end)
+    end
+    local notifications = PlayerGui:FindFirstChild("NOVA_Notifications")
+    if notifications then
+        pcall(function() notifications:Destroy() end)
+    end
+
+    if statusThread then pcall(task.cancel, statusThread) end
+    if playerRefreshThread then pcall(task.cancel, playerRefreshThread) end
 end
 
-return Library
+if Window.Gui then
+    trackConnection(Window.Gui.Destroying:Connect(cleanupRuntime))
+end
+
+--==============================================================
+-- CONFIG MANAGER (persistent player settings)
+-- Saves/loads all registered NOVA flags and the current Accent.
+-- Config files are stored by the library in NOVA/Configs.
+--==============================================================
+local ConfigSection, ConfigControls = Library:CreateConfigSection(Window, {
+    Title = "Config Manager",
+    DefaultName = "default",
+    -- Set AutoLoad = "default" to automatically restore this config on startup.
+    -- It is off by default so saved enabled toggles do not start unexpectedly.
+    AutoLoad = false,
+})
+
+safeNotify("NOVA v3.2", "Trash Titanic controls loaded with Config Manager.", 3, "success")
+setStatus("Ready")
+
+-- The library's own close button calls Window:Destroy(). The Destroying event above
+-- automatically disables active toggles, disconnects listeners and removes float UI.
