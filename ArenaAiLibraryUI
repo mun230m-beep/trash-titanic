@@ -13,15 +13,19 @@ local TweenService = game:GetService("TweenService")
 local RunService = game:GetService("RunService")
 local HttpService = game:GetService("HttpService")
 
--- GUI Parent Protection
-local function getGuiParent()
-    if game:GetService("StarterGui"):GetGuiObjects() then -- gethui fallback simulation
-        return game:GetService("StarterGui")
+    -- GUI Parent Protection
+    local function getGuiParent()
+        local starterGui = game:GetService("StarterGui")
+        if starterGui and starterGui:GetGuiObjects() then
+            return starterGui
+        end
+        local coreGui = game:GetService("CoreGui")
+        if coreGui then return coreGui end
+        if LocalPlayer then
+            return LocalPlayer:WaitForChild("PlayerGui")
+        end
+        return game:GetService("CoreGui") -- fallback
     end
-    local coreGui = game:GetService("CoreGui")
-    if coreGui then return coreGui end
-    return LocalPlayer:WaitForChild("PlayerGui")
-end
 
 -- Theme Palette (Ocean / Marine Blue)
 local Theme = {
@@ -77,9 +81,11 @@ local function playSound(name)
     if not Library.SoundsEnabled then return end
     local s = Instance.new("Sound")
     s.Name = name
-    s.Parent = game:GetService("ReplicatedStorage") -- or LocalPlayer.PlayerGui
+    -- Safe parent for sound
+    local parent = game:GetService("ReplicatedStorage") or game:GetService("StarterGui") or LocalPlayer:WaitForChild("PlayerGui")
+    s.Parent = parent
     s:Play()
-    task.spawn(function() task.wait(0.5); s:Destroy() end)
+    task.spawn(function() task.wait(0.5); if s then s:Destroy() end end)
 end
 
 -- Safe Call Wrapper & Error Shake
@@ -110,13 +116,12 @@ end
 
 -- Config System
 function Library:SaveConfig(name)
-    local data = table.clone(Library.flags)
+    local data = {}
+    for k, v in pairs(Library.flags) do data[k] = v end
     data.__ThemeAccent = {R = Library.AccentColor.R, G = Library.AccentColor.G, B = Library.AccentColor.B}
     local json = HttpService:JSONEncode(data)
     -- Simulated file saving (Memory fallback as requested)
     local success, err = pcall(function()
-        -- In production, use DataStoreService or InsertService
-        -- Here we simulate via a local table storage in ServerStorage or memory
         local folder = game:GetService("ServerStorage"):FindFirstChild(Library.ConfigFolder)
         if not folder then
             folder = Instance.new("Folder")
@@ -839,10 +844,10 @@ function WindowClass:Section(title, defaultExpanded)
         local default = options.Default
         local maxVisible = options.MaxVisible or 4
         local typeStr = options.Type or "Normal"
-        local multi = typeStr == "Toggle"
+        local multi = typeStr == "Toggle" or typeStr == "Multi" or options.Multi == true
         
         if multi then
-            Library.flags[flag] = table.clone(default) or {}
+            Library.flags[flag] = (default and table.clone(default)) or {}
         else
             Library.flags[flag] = default or ""
         end
