@@ -6,7 +6,7 @@ local HttpService = game:GetService("HttpService")
 local Players = game:GetService("Players")
 local Stats = game:GetService("Stats")
 
-local LocalPlayer = Players.LocalPlayer
+local LocalPlayer = Players.LocalPlayer or Players.PlayerAdded:Wait()
 
 local Library = {
     flags = {},
@@ -50,12 +50,30 @@ end
 
 local function Create(className, props, children)
     local inst = Instance.new(className)
+    local parent = nil
+
     for k, v in pairs(props or {}) do
-        inst[k] = v
+        if k == "Parent" then
+            parent = v
+        else
+            pcall(function()
+                inst[k] = v
+            end)
+        end
     end
+
     for _, child in ipairs(children or {}) do
-        child.Parent = inst
+        if child then
+            child.Parent = inst
+        end
     end
+
+    if parent then
+        pcall(function()
+            inst.Parent = parent
+        end)
+    end
+
     return inst
 end
 
@@ -66,22 +84,30 @@ local function Tween(obj, duration, props, style, dir)
         style or Enum.EasingStyle.Quart,
         dir or Enum.EasingDirection.Out
     )
-    local tw = TweenService:Create(obj, info, props)
-    tw:Play()
-    return tw
+    local ok, tw = pcall(function()
+        local t = TweenService:Create(obj, info, props)
+        t:Play()
+        return t
+    end)
+    if ok then return tw end
+    return nil
 end
 
 local function BindAccent(obj, prop)
     table.insert(Library.ThemeObjects, {Object = obj, Property = prop})
-    obj[prop] = Library.Theme.Accent
+    pcall(function()
+        obj[prop] = Library.Theme.Accent
+    end)
 end
 
 function Library:SetAccent(color)
     Library.Theme.Accent = color
     for i = #Library.ThemeObjects, 1, -1 do
         local item = Library.ThemeObjects[i]
-        if item.Object and item.Object.Parent then
-            item.Object[item.Property] = color
+        if item and item.Object and item.Object.Parent then
+            pcall(function()
+                item.Object[item.Property] = color
+            end)
         else
             table.remove(Library.ThemeObjects, i)
         end
@@ -107,8 +133,10 @@ local function PlaySound(kind, volume, pitch)
             Parent = SoundRoot
         })
         s:Play()
-        task.delay(1, function()
-            if s then s:Destroy() end
+        task.delay(1.2, function()
+            if s then
+                s:Destroy()
+            end
         end)
     end)
 end
@@ -121,9 +149,10 @@ function Library:SetClipboard(text)
         elseif typeof(toclipboard) == "function" then
             toclipboard(tostring(text))
         else
-            error("Clipboard API unavailable in this environment")
+            error("Clipboard API unavailable")
         end
     end)
+
     if ok then
         Library:Notify("Clipboard", "Copied to clipboard!", 2, "info")
     else
@@ -143,6 +172,7 @@ local function MakeDraggable(target, handle)
             moved = false
             dragStart = input.Position
             startPos = target.Position
+
             input.Changed:Connect(function()
                 if input.UserInputState == Enum.UserInputState.End then
                     dragging = false
@@ -160,7 +190,9 @@ local function MakeDraggable(target, handle)
     TrackConn(UserInputService.InputChanged:Connect(function(input)
         if input == dragInput and dragging then
             local delta = input.Position - dragStart
-            if delta.Magnitude > 3 then moved = true end
+            if delta.Magnitude > 3 then
+                moved = true
+            end
             Tween(target, 0.06, {
                 Position = UDim2.new(
                     startPos.X.Scale,
@@ -172,30 +204,40 @@ local function MakeDraggable(target, handle)
         end
     end))
 
-    return function() return moved end
+    return function()
+        return moved
+    end
 end
 
 -- ==================== SAFE CALL & ERROR SHAKE ====================
 local function ErrorShake(frame, stroke)
     PlaySound("Error", 0.35, 1)
+
     if stroke then
-        stroke.Color = Library.Theme.Error
+        pcall(function()
+            stroke.Color = Library.Theme.Error
+        end)
         task.delay(0.45, function()
             if stroke and stroke.Parent then
                 Tween(stroke, 0.25, {Color = Library.Theme.Border})
             end
         end)
     end
+
     if frame and frame.Parent then
         local orig = frame.Position
         task.spawn(function()
             local offsets = {-6, 6, -5, 5, -2, 0}
             for _, ox in ipairs(offsets) do
                 if not frame.Parent then break end
-                Tween(frame, 0.045, {Position = UDim2.new(orig.X.Scale, orig.X.Offset + ox, orig.Y.Scale, orig.Y.Offset)}, Enum.EasingStyle.Sine)
+                Tween(frame, 0.045, {
+                    Position = UDim2.new(orig.X.Scale, orig.X.Offset + ox, orig.Y.Scale, orig.Y.Offset)
+                }, Enum.EasingStyle.Sine)
                 task.wait(0.045)
             end
-            if frame.Parent then frame.Position = orig end
+            if frame.Parent then
+                frame.Position = orig
+            end
         end)
     end
 end
@@ -244,26 +286,87 @@ local function AttachHoverFX(frame, stroke, labelPad, tooltipText, setTooltip)
     end))
 end
 
--- ==================== ROOT GUI CREATION ====================
+-- ==================== ROOT GUI CREATION (FIXED) ====================
 local function GetSafeParent()
-    local ok, gui = pcall(function()
-        return LocalPlayer and LocalPlayer:WaitForChild("PlayerGui", 5)
+    local ok1, hui = pcall(function()
+        if typeof(gethui) == "function" then
+            return gethui()
+        end
+        return nil
     end)
-    if ok and gui then return gui end
-    return game:GetService("CoreGui")
+    if ok1 and typeof(hui) == "Instance" then
+        return hui
+    end
+
+    local player = LocalPlayer or Players.LocalPlayer or Players.PlayerAdded:Wait()
+    local ok2, pg = pcall(function()
+        return player:WaitForChild("PlayerGui", 10)
+    end)
+    if ok2 and typeof(pg) == "Instance" then
+        return pg
+    end
+
+    local ok3, cg = pcall(function()
+        return game:GetService("CoreGui")
+    end)
+    if ok3 and typeof(cg) == "Instance" then
+        return cg
+    end
+
+    error("NovaUI: Could not find a valid GUI parent")
+end
+
+local function ParentGui(gui)
+    -- 1) gethui
+    local ok1, hui = pcall(function()
+        if typeof(gethui) == "function" then
+            return gethui()
+        end
+        return nil
+    end)
+    if ok1 and typeof(hui) == "Instance" then
+        local ok = pcall(function()
+            gui.Parent = hui
+        end)
+        if ok and gui.Parent then return end
+    end
+
+    -- 2) PlayerGui (best default)
+    local ok2 = pcall(function()
+        local player = LocalPlayer or Players.LocalPlayer or Players.PlayerAdded:Wait()
+        local pg = player:WaitForChild("PlayerGui", 10)
+        gui.Parent = pg
+    end)
+    if ok2 and gui.Parent then return end
+
+    -- 3) CoreGui fallback
+    local ok3 = pcall(function()
+        if syn and typeof(syn.protect_gui) == "function" then
+            pcall(function() syn.protect_gui(gui) end)
+        end
+        gui.Parent = game:GetService("CoreGui")
+    end)
+    if ok3 and gui.Parent then return end
+
+    -- 4) last fallback
+    pcall(function()
+        gui.Parent = (LocalPlayer or Players.LocalPlayer):WaitForChild("PlayerGui")
+    end)
 end
 
 local ScreenGui = Create("ScreenGui", {
     Name = "NovaOceanUI",
     ResetOnSpawn = false,
     ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
-    IgnoreGuiInset = true,
-    Parent = GetSafeParent()
+    IgnoreGuiInset = true
 })
+ParentGui(ScreenGui)
+
 SoundRoot.Parent = ScreenGui
 
 -- Automatic Responsive UIScale
 local GlobalScale = Create("UIScale", {Scale = 1, Parent = ScreenGui})
+
 local function UpdateResponsiveScale()
     local cam = workspace.CurrentCamera
     if not cam then return end
@@ -274,10 +377,19 @@ local function UpdateResponsiveScale()
         GlobalScale.Scale = 1
     end
 end
+
 UpdateResponsiveScale()
 if workspace.CurrentCamera then
     TrackConn(workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(UpdateResponsiveScale))
 end
+TrackConn(workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(function()
+    task.wait(0.1)
+    local cam = workspace.CurrentCamera
+    if cam then
+        UpdateResponsiveScale()
+        TrackConn(cam:GetPropertyChangedSignal("ViewportSize"):Connect(UpdateResponsiveScale))
+    end
+end))
 
 -- ==================== NOTIFICATIONS CONTAINER ====================
 local NotifyHolder = Create("Frame", {
@@ -298,10 +410,11 @@ local NotifyHolder = Create("Frame", {
 })
 
 function Library:Notify(title, message, duration, nType)
-    duration = duration or 3
+    duration = tonumber(duration) or 3
     local kind = string.lower(tostring(nType or "info"))
     local color = Library.Theme.Info
     local iconTxt = "i"
+
     if kind == "success" then
         color = Library.Theme.Success
         iconTxt = "✓"
@@ -379,7 +492,6 @@ function Library:Notify(title, message, duration, nType)
         Parent = card
     })
 
-    -- Shrinking Notification Progress Bar
     local prog = Create("Frame", {
         AnchorPoint = Vector2.new(0, 1),
         Position = UDim2.new(0, 0, 1, 0),
@@ -396,7 +508,9 @@ function Library:Notify(title, message, duration, nType)
         if card and card.Parent then
             Tween(card, 0.25, {Position = UDim2.new(1, 40, 0, 0), BackgroundTransparency = 1})
             task.wait(0.26)
-            if wrap then wrap:Destroy() end
+            if wrap and wrap.Parent then
+                wrap:Destroy()
+            end
         end
     end)
 end
@@ -405,11 +519,16 @@ end
 function Library:Unload()
     PlaySound("Notify")
     for _, conn in ipairs(Library.Connections) do
-        pcall(function() conn:Disconnect() end)
+        pcall(function()
+            conn:Disconnect()
+        end)
     end
     table.clear(Library.Connections)
+
     if ScreenGui then
-        ScreenGui:Destroy()
+        pcall(function()
+            ScreenGui:Destroy()
+        end)
     end
 end
 
@@ -427,8 +546,13 @@ local function EncodeFlags()
 end
 
 local function ApplyEncodedFlags(jsonStr)
-    local ok, decoded = pcall(function() return HttpService:JSONDecode(jsonStr) end)
-    if not ok or type(decoded) ~= "table" then return false end
+    local ok, decoded = pcall(function()
+        return HttpService:JSONDecode(jsonStr)
+    end)
+    if not ok or type(decoded) ~= "table" then
+        return false
+    end
+
     for k, v in pairs(decoded) do
         local parsed = v
         if type(v) == "table" and v.__type == "Color3" then
@@ -436,7 +560,9 @@ local function ApplyEncodedFlags(jsonStr)
         end
         Library.flags[k] = parsed
         if Library.Items[k] and Library.Items[k].Set then
-            pcall(Library.Items[k].Set, parsed)
+            pcall(function()
+                Library.Items[k].Set(parsed)
+            end)
         end
     end
     return true
@@ -446,19 +572,25 @@ local function SaveFileSafe(name, content)
     Library.SavedConfigs[name] = content
     pcall(function()
         if typeof(isfolder) == "function" and typeof(makefolder) == "function" and typeof(writefile) == "function" then
-            if not isfolder(Library.FolderName) then makefolder(Library.FolderName) end
+            if not isfolder(Library.FolderName) then
+                makefolder(Library.FolderName)
+            end
             writefile(Library.FolderName .. "/" .. name .. ".json", content)
         end
     end)
 end
 
 local function LoadFileSafe(name)
-    if Library.SavedConfigs[name] then return Library.SavedConfigs[name] end
+    if Library.SavedConfigs[name] then
+        return Library.SavedConfigs[name]
+    end
     local content = nil
     pcall(function()
         if typeof(isfile) == "function" and typeof(readfile) == "function" then
             local p = Library.FolderName .. "/" .. name .. ".json"
-            if isfile(p) then content = readfile(p) end
+            if isfile(p) then
+                content = readfile(p)
+            end
         end
     end)
     return content
@@ -469,7 +601,9 @@ local function DeleteFileSafe(name)
     pcall(function()
         if typeof(isfile) == "function" and typeof(delfile) == "function" then
             local p = Library.FolderName .. "/" .. name .. ".json"
-            if isfile(p) then delfile(p) end
+            if isfile(p) then
+                delfile(p)
+            end
         end
     end)
 end
@@ -477,9 +611,14 @@ end
 local function ListConfigsSafe()
     local names = {"Default"}
     local seen = {["Default"] = true}
+
     for k in pairs(Library.SavedConfigs) do
-        if not seen[k] then table.insert(names, k); seen[k] = true end
+        if not seen[k] then
+            table.insert(names, k)
+            seen[k] = true
+        end
     end
+
     pcall(function()
         if typeof(isfolder) == "function" and typeof(listfiles) == "function" and isfolder(Library.FolderName) then
             for _, file in ipairs(listfiles(Library.FolderName)) do
@@ -491,6 +630,7 @@ local function ListConfigsSafe()
             end
         end
     end)
+
     return names
 end
 
@@ -518,7 +658,7 @@ function Library:CreateWindow(title, options)
     local initW = math.clamp(tonumber(options.Width) or 640, 310, 950)
     local initH = math.clamp(tonumber(options.Height) or 460, 320, 720)
 
-    -- Tooltip Overlay
+    -- Tooltip
     local Tooltip = Create("TextLabel", {
         Size = UDim2.new(0, 0, 0, 24),
         AutomaticSize = Enum.AutomaticSize.X,
@@ -537,7 +677,7 @@ function Library:CreateWindow(title, options)
     })
 
     local function SetTooltip(txt, show)
-        Tooltip.Text = txt
+        Tooltip.Text = txt or ""
         Tooltip.Visible = show and txt ~= ""
     end
 
@@ -547,7 +687,7 @@ function Library:CreateWindow(title, options)
         end
     end))
 
-    -- ========== 1. TOP DRAGGABLE WATERMARK (WITH PULSE) ==========
+    -- Watermark
     local Watermark = Create("Frame", {
         Name = "Watermark",
         AnchorPoint = Vector2.new(0.5, 0),
@@ -657,7 +797,7 @@ function Library:CreateWindow(title, options)
         end
     end
 
-    -- ========== 2. LEFT DRAGGABLE KEYBIND LIST OVERLAY ==========
+    -- Keybind List
     local KeybindOverlay = Create("Frame", {
         Name = "KeybindList",
         AnchorPoint = Vector2.new(0, 0.5),
@@ -729,7 +869,7 @@ function Library:CreateWindow(title, options)
             Position = UDim2.new(0, 4, 0, 0),
             Size = UDim2.new(1, -56, 1, 0),
             BackgroundTransparency = 1,
-            Text = labelName,
+            Text = tostring(labelName),
             TextColor3 = Library.Theme.TextMuted,
             Font = Enum.Font.Gotham,
             TextSize = 11,
@@ -743,7 +883,7 @@ function Library:CreateWindow(title, options)
             Position = UDim2.new(1, -4, 0, 0),
             Size = UDim2.new(0, 50, 1, 0),
             BackgroundTransparency = 1,
-            Text = "[" .. keyText .. "]",
+            Text = "[" .. tostring(keyText) .. "]",
             Font = Enum.Font.GothamBold,
             TextSize = 11,
             TextXAlignment = Enum.TextXAlignment.Right,
@@ -752,7 +892,9 @@ function Library:CreateWindow(title, options)
         BindAccent(kLbl, "TextColor3")
 
         return {
-            SetKey = function(newK) kLbl.Text = "[" .. newK .. "]" end,
+            SetKey = function(newK)
+                kLbl.Text = "[" .. tostring(newK) .. "]"
+            end,
             SetActive = function(state)
                 nLbl.TextColor3 = state and Library.Theme.Text or Library.Theme.TextMuted
             end,
@@ -770,7 +912,7 @@ function Library:CreateWindow(title, options)
     local uiKbEntry = CreateKeybindEntry("Toggle UI", FormatKey(Library.ToggleKey))
     uiKbEntry.SetActive(true)
 
-    -- ========== 3. MOBILE FLOATING TOGGLE BUTTON ==========
+    -- Mobile toggle
     local MobileBtn = Create("TextButton", {
         Name = "MobileToggle",
         Position = UDim2.new(0, 22, 1, -76),
@@ -784,12 +926,14 @@ function Library:CreateWindow(title, options)
         Parent = ScreenGui
     }, {Create("UICorner", {CornerRadius = UDim.new(1, 0)})})
     BindAccent(MobileBtn, "TextColor3")
+
     local mobStroke = Create("UIStroke", {Thickness = 2, Parent = MobileBtn})
     BindAccent(mobStroke, "Color")
+
     local mobScale = Create("UIScale", {Scale = 1, Parent = MobileBtn})
     local wasMobileDragged = MakeDraggable(MobileBtn, MobileBtn)
 
-    -- ========== 4. MAIN WINDOW ==========
+    -- Main window
     local MainWin = Create("Frame", {
         Name = "MainWindow",
         AnchorPoint = Vector2.new(0.5, 0.5),
@@ -803,15 +947,16 @@ function Library:CreateWindow(title, options)
         Create("UICorner", {CornerRadius = UDim.new(0, 9)}),
         Create("UIStroke", {Color = Library.Theme.Border, Thickness = 1})
     })
+
     local WinScale = Create("UIScale", {Scale = 1, Parent = MainWin})
 
-    -- Window Header
     local Header = Create("Frame", {
         Size = UDim2.new(1, 0, 0, 42),
         BackgroundColor3 = Library.Theme.BgSecondary,
         BorderSizePixel = 0,
         Parent = MainWin
     })
+
     Create("Frame", {
         Position = UDim2.new(0, 0, 1, -1),
         Size = UDim2.new(1, 0, 0, 1),
@@ -819,6 +964,7 @@ function Library:CreateWindow(title, options)
         BorderSizePixel = 0,
         Parent = Header
     })
+
     MakeDraggable(MainWin, Header)
 
     local TitleDot = Create("Frame", {
@@ -842,7 +988,6 @@ function Library:CreateWindow(title, options)
         Parent = Header
     })
 
-    -- Search Box in Header
     local SearchWrap = Create("Frame", {
         AnchorPoint = Vector2.new(1, 0.5),
         Position = UDim2.new(1, -68, 0.5, 0),
@@ -866,6 +1011,7 @@ function Library:CreateWindow(title, options)
         ClearTextOnFocus = false,
         Parent = SearchWrap
     })
+
     TrackConn(SearchBox.Focused:Connect(function()
         Tween(SearchStroke, 0.2, {Color = Library.Theme.Accent})
     end))
@@ -873,7 +1019,6 @@ function Library:CreateWindow(title, options)
         Tween(SearchStroke, 0.2, {Color = Library.Theme.Border})
     end))
 
-    -- Minimize & Close Buttons
     local MinBtn = Create("TextButton", {
         AnchorPoint = Vector2.new(1, 0.5),
         Position = UDim2.new(1, -38, 0.5, 0),
@@ -916,16 +1061,18 @@ function Library:CreateWindow(title, options)
         Library:Unload()
     end))
 
-    -- Toggle UI Visibility Function
     local function ToggleWindowVisibility()
         PlaySound("Click")
         Library.Minimized = not Library.Minimized
         uiKbEntry.Pulse()
+
         if Library.Minimized then
             Tween(WinScale, 0.2, {Scale = 0.94})
             Tween(MainWin, 0.2, {BackgroundTransparency = 1})
             task.delay(0.2, function()
-                if Library.Minimized and MainWin then MainWin.Visible = false end
+                if Library.Minimized and MainWin and MainWin.Parent then
+                    MainWin.Visible = false
+                end
             end)
         else
             MainWin.Visible = true
@@ -939,7 +1086,9 @@ function Library:CreateWindow(title, options)
     TrackConn(MobileBtn.MouseButton1Click:Connect(function()
         if not wasMobileDragged() then
             Tween(mobScale, 0.1, {Scale = 0.9})
-            task.delay(0.1, function() Tween(mobScale, 0.2, {Scale = 1}, Enum.EasingStyle.Back) end)
+            task.delay(0.1, function()
+                Tween(mobScale, 0.2, {Scale = 1}, Enum.EasingStyle.Back)
+            end)
             ToggleWindowVisibility()
         end
     end))
@@ -951,7 +1100,7 @@ function Library:CreateWindow(title, options)
         end
     end))
 
-    -- ========== NAVIGATION & CONTENT CONTAINERS ==========
+    -- Containers
     local NavContainer = Create("Frame", {
         BackgroundColor3 = Library.Theme.BgSecondary,
         BorderSizePixel = 0,
@@ -987,7 +1136,6 @@ function Library:CreateWindow(title, options)
         Parent = TabScroll
     })
 
-    -- Sliding Active Pill Indicator
     local ActivePill = Create("Frame", {
         Size = UDim2.new(0, 3, 0, 22),
         Position = UDim2.new(0, 3, 0, 10),
@@ -1002,7 +1150,6 @@ function Library:CreateWindow(title, options)
         Parent = MainWin
     })
 
-    -- Bottom-Right Manual Resize Handle
     local ResizeBtn = Create("TextButton", {
         AnchorPoint = Vector2.new(1, 1),
         Position = UDim2.new(1, -2, 1, -2),
@@ -1021,8 +1168,9 @@ function Library:CreateWindow(title, options)
     local IsCompactMode = initW < 470
 
     local function UpdatePillPosition(instant)
-        if not ActiveTab or not ActiveTab.Button then return end
+        if not ActiveTab or not ActiveTab.Button or not ActiveTab.Button.Parent then return end
         local btn = ActiveTab.Button
+
         if IsCompactMode then
             local relX = btn.AbsolutePosition.X - NavContainer.AbsolutePosition.X
             local targetPos = UDim2.new(0, relX + 6, 1, -3)
@@ -1046,7 +1194,6 @@ function Library:CreateWindow(title, options)
         end
     end
 
-    -- Automatic Layout Adjustment (Compact Top Tabs vs Desktop Left Sidebar)
     local function ApplyAdaptiveLayout()
         local w = MainWin.AbsoluteSize.X
         IsCompactMode = (w < 470)
@@ -1081,13 +1228,16 @@ function Library:CreateWindow(title, options)
             end
             TabScroll.CanvasSize = UDim2.new(0, 0, 0, TabListLayout.AbsoluteContentSize.Y + 16)
         end
-        task.defer(function() UpdatePillPosition(true) end)
+
+        task.defer(function()
+            UpdatePillPosition(true)
+        end)
     end
 
     TrackConn(TabListLayout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(ApplyAdaptiveLayout))
     TrackConn(MainWin:GetPropertyChangedSignal("AbsoluteSize"):Connect(ApplyAdaptiveLayout))
 
-    -- Manual Window Resizing Logic (Min 310x320, Max 950x720)
+    -- Resize
     do
         local resizing, rStart, startSize = false, nil, nil
         TrackConn(ResizeBtn.InputBegan:Connect(function(inp)
@@ -1096,10 +1246,13 @@ function Library:CreateWindow(title, options)
                 rStart = inp.Position
                 startSize = MainWin.Size
                 inp.Changed:Connect(function()
-                    if inp.UserInputState == Enum.UserInputState.End then resizing = false end
+                    if inp.UserInputState == Enum.UserInputState.End then
+                        resizing = false
+                    end
                 end)
             end
         end))
+
         TrackConn(UserInputService.InputChanged:Connect(function(inp)
             if resizing and (inp.UserInputType == Enum.UserInputType.MouseMovement or inp.UserInputType == Enum.UserInputType.Touch) then
                 local delta = inp.Position - rStart
@@ -1110,14 +1263,16 @@ function Library:CreateWindow(title, options)
         end))
     end
 
-    -- Instant Search System (Dimming & Highlight)
+    -- Search
     TrackConn(SearchBox:GetPropertyChangedSignal("Text"):Connect(function()
-        local q = string.lower(SearchBox.Text:gsub("^%s+", ""):gsub("%s+$", ""))
+        local q = string.lower((SearchBox.Text or ""):gsub("^%s+", ""):gsub("%s+$", ""))
         for _, entry in ipairs(AllSearchItems) do
             if entry.Frame and entry.Frame.Parent then
                 if q == "" then
                     entry.Frame.Visible = true
-                    if entry.Stroke then Tween(entry.Stroke, 0.2, {Color = Library.Theme.Border}) end
+                    if entry.Stroke then
+                        Tween(entry.Stroke, 0.2, {Color = Library.Theme.Border})
+                    end
                 else
                     local matched = string.find(string.lower(entry.Name), q, 1, true) ~= nil
                     entry.Frame.Visible = matched
@@ -1129,7 +1284,7 @@ function Library:CreateWindow(title, options)
         end
     end))
 
-    -- ========== BACKGROUND LOOP (FPS, PING & THROTTLED RGB) ==========
+    -- Background loop
     local frameCount = 0
     local lastSec = os.clock()
     local rgbHue = 0
@@ -1139,20 +1294,24 @@ function Library:CreateWindow(title, options)
         frameCount += 1
         local now = os.clock()
         if now - lastSec >= 1 then
-            local fps = math.floor(frameCount / (now - lastSec) + 0.5)
+            local fps = math.floor(frameCount / math.max(0.001, (now - lastSec)) + 0.5)
             local ping = 0
             pcall(function()
-                ping = math.floor(Stats.Network.ServerStatsItem["Data Ping"]:GetValue())
+                local item = Stats.Network.ServerStatsItem:FindFirstChild("Data Ping")
+                if item then
+                    ping = math.floor(item:GetValue())
+                end
             end)
+
             if Watermark.Visible then
                 PulseWM(fpsLabel, fpsScale, "FPS: " .. tostring(fps))
                 PulseWM(pingLabel, pingScale, "Ping: " .. tostring(ping) .. "ms")
             end
+
             frameCount = 0
             lastSec = now
         end
 
-        -- FPS Limiter / Background Throttling: Pause RGB updates when Minimized!
         if Library.RGBMode and not Library.Minimized then
             rgbHue = (rgbHue + dt * 0.18) % 1
             if now - lastRgbStep >= 0.04 then
@@ -1164,9 +1323,9 @@ function Library:CreateWindow(title, options)
 
     local WindowObj = {}
 
-    -- ==================== SECTION / TAB BUILDER ====================
     function WindowObj:Section(secName)
         local tabData = {}
+
         local tabBtn = Create("TextButton", {
             Size = UDim2.new(1, 0, 0, 32),
             BackgroundColor3 = Library.Theme.BgElement,
@@ -1245,6 +1404,7 @@ function Library:CreateWindow(title, options)
             tabBtn.BackgroundTransparency = 0
             tabBtn.TextColor3 = Library.Theme.Text
         end
+
         ApplyAdaptiveLayout()
 
         local SectionAPI = {}
@@ -1253,7 +1413,6 @@ function Library:CreateWindow(title, options)
             table.insert(AllSearchItems, {Frame = frame, Stroke = stroke, Name = tostring(text)})
         end
 
-        -- 1. SUBSECTION
         function SectionAPI:Subsection(subTitle)
             local lbl = Create("TextLabel", {
                 Size = UDim2.new(1, 0, 0, 20),
@@ -1268,7 +1427,6 @@ function Library:CreateWindow(title, options)
             return lbl
         end
 
-        -- 2. DIVIDER
         function SectionAPI:Divider()
             return Create("Frame", {
                 Size = UDim2.new(1, 0, 0, 1),
@@ -1278,7 +1436,6 @@ function Library:CreateWindow(title, options)
             })
         end
 
-        -- 3. LABEL
         function SectionAPI:Label(text)
             local frame = Create("Frame", {
                 Size = UDim2.new(1, 0, 0, 28),
@@ -1298,11 +1455,15 @@ function Library:CreateWindow(title, options)
                 TextXAlignment = Enum.TextXAlignment.Left,
                 Parent = frame
             })
+
             RegisterSearch(frame, stroke, text)
-            return {Set = function(_, newTxt) lbl.Text = tostring(newTxt) end}
+            return {
+                Set = function(_, newTxt)
+                    lbl.Text = tostring(newTxt)
+                end
+            }
         end
 
-        -- 4. PARAGRAPH
         function SectionAPI:Paragraph(pTitle, pBody)
             local frame = Create("Frame", {
                 Size = UDim2.new(1, 0, 0, 0),
@@ -1346,16 +1507,16 @@ function Library:CreateWindow(title, options)
                 LayoutOrder = 2,
                 Parent = frame
             })
+
             RegisterSearch(frame, stroke, tostring(pTitle) .. " " .. tostring(pBody))
             return {
                 Set = function(_, nt, nb)
-                    if nt then tLbl.Text = tostring(nt) end
-                    if nb then bLbl.Text = tostring(nb) end
+                    if nt ~= nil then tLbl.Text = tostring(nt) end
+                    if nb ~= nil then bLbl.Text = tostring(nb) end
                 end
             }
         end
 
-        -- 5. BUTTON (Supports Clipboard Integration & SafeCall)
         function SectionAPI:Button(text, optsOrCb, maybeCb)
             local opts = type(optsOrCb) == "table" and optsOrCb or {}
             local callback = type(optsOrCb) == "function" and optsOrCb or maybeCb
@@ -1408,7 +1569,10 @@ function Library:CreateWindow(title, options)
             TrackConn(btn.MouseButton1Click:Connect(function()
                 PlaySound("Click")
                 Tween(bScale, 0.08, {Scale = 0.97})
-                task.delay(0.08, function() Tween(bScale, 0.2, {Scale = 1}, Enum.EasingStyle.Back) end)
+                task.delay(0.08, function()
+                    Tween(bScale, 0.2, {Scale = 1}, Enum.EasingStyle.Back)
+                end)
+
                 if opts.Clipboard then
                     Library:SetClipboard(opts.Clipboard)
                     arrow.Text = "✓"
@@ -1420,13 +1584,13 @@ function Library:CreateWindow(title, options)
                         end
                     end)
                 end
+
                 SafeCall(btn, stroke, callback)
             end))
 
             return btn
         end
 
-        -- 6. TOGGLE (With Subtle Knob Bounce)
         function SectionAPI:Toggle(text, opts, callback)
             opts = opts or {}
             local flag = opts.flag or text
@@ -1485,11 +1649,11 @@ function Library:CreateWindow(title, options)
                 state = (newState == true)
                 Library.flags[flag] = state
                 Tween(switchBg, 0.22, {BackgroundColor3 = state and Library.Theme.Accent or Library.Theme.BgSecondary})
-                -- Subtle Knob Bounce via Back Easing
                 Tween(knob, 0.28, {
                     Position = state and UDim2.new(0, 20, 0.5, 0) or UDim2.new(0, 3, 0.5, 0),
                     BackgroundColor3 = state and Color3.new(1, 1, 1) or Library.Theme.TextMuted
                 }, Enum.EasingStyle.Back)
+
                 if not silent then
                     SafeCall(frame, stroke, callback, state)
                 end
@@ -1503,11 +1667,19 @@ function Library:CreateWindow(title, options)
                 SetState(not state, false)
             end))
 
-            Library.Items[flag] = {Set = function(v) SetState(v, false) end}
-            return {Set = function(_, v) SetState(v, false) end}
+            Library.Items[flag] = {
+                Set = function(v)
+                    SetState(v, false)
+                end
+            }
+
+            return {
+                Set = function(_, v)
+                    SetState(v, false)
+                end
+            }
         end
 
-        -- 7. SLIDER (Smooth Fill Animation + Knob Scale on Drag)
         function SectionAPI:Slider(text, opts, callback)
             opts = opts or {}
             local flag = opts.flag or text
@@ -1590,7 +1762,9 @@ function Library:CreateWindow(title, options)
             if math.floor(step) ~= step then
                 local s = tostring(step)
                 local dot = s:find("%.")
-                if dot then decimals = #s - dot end
+                if dot then
+                    decimals = #s - dot
+                end
             end
 
             local function SetValue(v, silent)
@@ -1601,9 +1775,11 @@ function Library:CreateWindow(title, options)
                 curVal = math.clamp(snapped, minVal, maxVal)
                 Library.flags[flag] = curVal
                 valLbl.Text = tostring(curVal) .. suffix
+
                 local pct = (curVal - minVal) / math.max(0.0001, maxVal - minVal)
                 Tween(fill, 0.1, {Size = UDim2.new(pct, 0, 1, 0)}, Enum.EasingStyle.Sine)
                 Tween(knob, 0.1, {Position = UDim2.new(pct, 0, 0.5, 0)}, Enum.EasingStyle.Sine)
+
                 if not silent then
                     SafeCall(frame, stroke, callback, curVal)
                 end
@@ -1638,11 +1814,20 @@ function Library:CreateWindow(title, options)
 
             AttachHoverFX(frame, stroke, pad, opts.Tooltip, SetTooltip)
             RegisterSearch(frame, stroke, text)
-            Library.Items[flag] = {Set = function(v) SetValue(tonumber(v) or minVal, false) end}
-            return {Set = function(_, v) SetValue(v, false) end}
+
+            Library.Items[flag] = {
+                Set = function(v)
+                    SetValue(tonumber(v) or minVal, false)
+                end
+            }
+
+            return {
+                Set = function(_, v)
+                    SetValue(v, false)
+                end
+            }
         end
 
-        -- 8. INPUT / TEXTBOX
         function SectionAPI:Box(text, opts, callback)
             opts = opts or {}
             local flag = opts.flag or text
@@ -1725,13 +1910,22 @@ function Library:CreateWindow(title, options)
 
             AttachHoverFX(frame, stroke, pad, opts.Tooltip, SetTooltip)
             RegisterSearch(frame, stroke, text)
-            Library.Items[flag] = {Set = function(v) SetBoxVal(v, false) end}
-            return {Set = function(_, v) SetBoxVal(v, false) end}
+
+            Library.Items[flag] = {
+                Set = function(v)
+                    SetBoxVal(v, false)
+                end
+            }
+
+            return {
+                Set = function(_, v)
+                    SetBoxVal(v, false)
+                end
+            }
         end
         SectionAPI.Textbox = SectionAPI.Box
         SectionAPI.Input = SectionAPI.Box
 
-        -- 9. DROPDOWN (Supports Single & Multi "Type = Toggle" + Smooth Expand/Collapse)
         function SectionAPI:Dropdown(text, opts, callback)
             opts = opts or {}
             local flag = opts.flag or text
@@ -1742,13 +1936,18 @@ function Library:CreateWindow(title, options)
 
             local selectedSingle = tostring(opts.Default or list[1] or "None")
             local selectedMulti = {}
+
             if isMulti then
                 if type(opts.Default) == "table" then
-                    for _, item in ipairs(opts.Default) do selectedMulti[tostring(item)] = true end
+                    for _, item in ipairs(opts.Default) do
+                        selectedMulti[tostring(item)] = true
+                    end
                 end
                 local initList = {}
                 for _, v in ipairs(list) do
-                    if selectedMulti[tostring(v)] then table.insert(initList, tostring(v)) end
+                    if selectedMulti[tostring(v)] then
+                        table.insert(initList, tostring(v))
+                    end
                 end
                 Library.flags[flag] = initList
             else
@@ -1846,7 +2045,9 @@ function Library:CreateWindow(title, options)
                 if isMulti then
                     local out = {}
                     for _, item in ipairs(list) do
-                        if selectedMulti[tostring(item)] then table.insert(out, tostring(item)) end
+                        if selectedMulti[tostring(item)] then
+                            table.insert(out, tostring(item))
+                        end
                     end
                     selLabel.Text = #out > 0 and table.concat(out, ", ") or "None"
                     return out
@@ -1861,6 +2062,7 @@ function Library:CreateWindow(title, options)
                 local count = math.min(#list, maxVis)
                 local listH = count * 26 + 8
                 Tween(arrow, 0.24, {Rotation = isOpen and 180 or 0}, Enum.EasingStyle.Quart)
+
                 if isOpen then
                     listScroll.BackgroundTransparency = 0
                     Tween(listScroll, 0.24, {Size = UDim2.new(1, -16, 0, listH)}, Enum.EasingStyle.Quart)
@@ -1874,7 +2076,9 @@ function Library:CreateWindow(title, options)
             local function RebuildOptions(newList)
                 list = newList or list
                 for _, ch in ipairs(listScroll:GetChildren()) do
-                    if ch:IsA("TextButton") then ch:Destroy() end
+                    if ch:IsA("TextButton") then
+                        ch:Destroy()
+                    end
                 end
 
                 for _, rawOpt in ipairs(list) do
@@ -1930,7 +2134,9 @@ function Library:CreateWindow(title, options)
             local function ExternalSet(val)
                 if isMulti and type(val) == "table" then
                     table.clear(selectedMulti)
-                    for _, v in ipairs(val) do selectedMulti[tostring(v)] = true end
+                    for _, v in ipairs(val) do
+                        selectedMulti[tostring(v)] = true
+                    end
                     local arr = FormatDisplay()
                     Library.flags[flag] = arr
                     RebuildOptions(list)
@@ -1944,11 +2150,16 @@ function Library:CreateWindow(title, options)
             end
 
             Library.Items[flag] = {Set = ExternalSet}
+
             return {
-                Set = function(_, v) ExternalSet(v) end,
+                Set = function(_, v)
+                    ExternalSet(v)
+                end,
                 Refresh = function(_, newOpts)
                     RebuildOptions(newOpts)
-                    if isOpen then SetOpen(true) end
+                    if isOpen then
+                        SetOpen(true)
+                    end
                 end
             }
         end
@@ -1959,7 +2170,6 @@ function Library:CreateWindow(title, options)
             return SectionAPI:Dropdown(text, opts, callback)
         end
 
-        -- 10. COLORPICKER (Interactive HSV + Opacity Drawer)
         function SectionAPI:ColorPicker(text, opts, callback)
             opts = opts or {}
             local flag = opts.flag or text
@@ -2015,7 +2225,6 @@ function Library:CreateWindow(title, options)
                 Create("UIStroke", {Color = Library.Theme.Border, Thickness = 1})
             })
 
-            -- HSV Picker Area
             local svBox = Create("TextButton", {
                 Position = UDim2.new(0, 10, 0, 40),
                 Size = UDim2.new(1, -20, 0, 80),
@@ -2066,7 +2275,6 @@ function Library:CreateWindow(title, options)
                 Create("UIStroke", {Color = Color3.new(1, 1, 1), Thickness = 2})
             })
 
-            -- Hue Bar
             local hueBar = Create("TextButton", {
                 Position = UDim2.new(0, 10, 0, 128),
                 Size = UDim2.new(1, -20, 0, 10),
@@ -2097,7 +2305,6 @@ function Library:CreateWindow(title, options)
                 Parent = hueBar
             }, {Create("UICorner", {CornerRadius = UDim.new(1, 0)})})
 
-            -- Opacity Bar
             local opBar = Create("TextButton", {
                 Position = UDim2.new(0, 10, 0, 146),
                 Size = UDim2.new(1, -20, 0, 8),
@@ -2128,13 +2335,18 @@ function Library:CreateWindow(title, options)
             end
 
             local dragSV, dragHue, dragOp = false, false, false
+
             TrackConn(svBox.InputBegan:Connect(function(inp)
                 if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
                     dragSV = true
                     s = math.clamp((inp.Position.X - svBox.AbsolutePosition.X) / math.max(1, svBox.AbsoluteSize.X), 0, 1)
                     v = 1 - math.clamp((inp.Position.Y - svBox.AbsolutePosition.Y) / math.max(1, svBox.AbsoluteSize.Y), 0, 1)
                     UpdateColor(false)
-                    inp.Changed:Connect(function() if inp.UserInputState == Enum.UserInputState.End then dragSV = false end end)
+                    inp.Changed:Connect(function()
+                        if inp.UserInputState == Enum.UserInputState.End then
+                            dragSV = false
+                        end
+                    end)
                 end
             end))
 
@@ -2143,7 +2355,11 @@ function Library:CreateWindow(title, options)
                     dragHue = true
                     h = math.clamp((inp.Position.X - hueBar.AbsolutePosition.X) / math.max(1, hueBar.AbsoluteSize.X), 0, 1)
                     UpdateColor(false)
-                    inp.Changed:Connect(function() if inp.UserInputState == Enum.UserInputState.End then dragHue = false end end)
+                    inp.Changed:Connect(function()
+                        if inp.UserInputState == Enum.UserInputState.End then
+                            dragHue = false
+                        end
+                    end)
                 end
             end))
 
@@ -2152,7 +2368,11 @@ function Library:CreateWindow(title, options)
                     dragOp = true
                     curOpacity = tonumber(string.format("%.2f", math.clamp((inp.Position.X - opBar.AbsolutePosition.X) / math.max(1, opBar.AbsoluteSize.X), 0, 1))) or 1
                     UpdateColor(false)
-                    inp.Changed:Connect(function() if inp.UserInputState == Enum.UserInputState.End then dragOp = false end end)
+                    inp.Changed:Connect(function()
+                        if inp.UserInputState == Enum.UserInputState.End then
+                            dragOp = false
+                        end
+                    end)
                 end
             end))
 
@@ -2180,6 +2400,7 @@ function Library:CreateWindow(title, options)
 
             AttachHoverFX(frame, stroke, pad, opts.Tooltip, SetTooltip)
             RegisterSearch(frame, stroke, text)
+
             Library.Items[flag] = {
                 Set = function(c)
                     if typeof(c) == "Color3" then
@@ -2188,10 +2409,10 @@ function Library:CreateWindow(title, options)
                     end
                 end
             }
+
             return Library.Items[flag]
         end
 
-        -- 11. KEYBIND (Supports Hold & Toggle Modes + Keybind Overlay Pulse)
         function SectionAPI:Bind(text, opts, callback)
             opts = opts or {}
             local flag = opts.flag or text
@@ -2306,6 +2527,7 @@ function Library:CreateWindow(title, options)
                     kbOverlayItem.SetKey(formatted)
                 end
             }
+
             return Library.Items[flag]
         end
         SectionAPI.Keybind = SectionAPI.Bind
@@ -2314,7 +2536,6 @@ function Library:CreateWindow(title, options)
     end
     WindowObj.Tab = WindowObj.Section
 
-    -- ==================== BUILT-IN SETTINGS & CONFIGS TAB ====================
     task.defer(function()
         local Settings = WindowObj:Section("⚙ Settings")
 
@@ -2429,11 +2650,12 @@ function Library:CreateWindow(title, options)
             Library:Unload()
         end)
 
-        -- Check Auto-Load on Startup
         local autoCfg = LoadFileSafe("_autoload")
         if autoCfg and autoCfg ~= "" then
             local raw = LoadFileSafe(autoCfg)
-            if raw then ApplyEncodedFlags(raw) end
+            if raw then
+                ApplyEncodedFlags(raw)
+            end
         end
     end)
 
@@ -2441,3 +2663,7 @@ function Library:CreateWindow(title, options)
 end
 
 return Library
+
+
+
+**مهم:** بعد تعديل الملف على GitHub تأكد أنك فتحت رابط الـ **Raw** الصحيح، وإذا كان المستودع خاص (Private) فلن يعمل `loadstring(game:HttpGet(...))` من داخل اللعبة.
