@@ -1,2449 +1,1592 @@
 
---!nocheck
---[[
-    NOVA UI LIBRARY - OCEAN EDITION
-    Complete Responsive Luau UI Library with Micro-Interactions, HUD Overlays & Config System
-]]
-
-local TweenService = game:GetService("TweenService")
-local UserInputService = game:GetService("UserInputService")
-local RunService = game:GetService("RunService")
-local HttpService = game:GetService("HttpService")
+-- ======================== SERVICES ========================
+local TS = game:GetService("TweenService")
+local UIS = game:GetService("UserInputService")
+local RS = game:GetService("RunService")
+local HS = game:GetService("HttpService")
 local Players = game:GetService("Players")
+local LP = Players.LocalPlayer
 local Stats = game:GetService("Stats")
 
-local LocalPlayer = Players.LocalPlayer
-
-local Library = {
-    flags = {},
-    Items = {},
-    Connections = {},
-    ThemeObjects = {},
-    SavedConfigs = {},
-    SoundEnabled = true,
-    RGBMode = false,
-    Minimized = false,
-    ToggleKey = Enum.KeyCode.RightShift,
-    FolderName = "NovaUIConfigs",
-    Theme = {
-        BgMain = Color3.fromRGB(13, 18, 26),       -- Deep Marine Dark
-        BgSecondary = Color3.fromRGB(19, 26, 38),  -- Marine Section
-        BgElement = Color3.fromRGB(25, 34, 49),    -- Marine Element
-        BgHover = Color3.fromRGB(32, 43, 62),      -- Element Hover
-        Border = Color3.fromRGB(41, 55, 78),       -- UIStroke Border
-        Accent = Color3.fromRGB(14, 165, 233),     -- Ocean Blue (#0ea5e9)
-        Text = Color3.fromRGB(241, 245, 249),      -- Crisp White-Blue
-        TextMuted = Color3.fromRGB(148, 163, 184), -- Muted Slate
-        Success = Color3.fromRGB(16, 185, 129),
-        Warning = Color3.fromRGB(245, 158, 11),
-        Error = Color3.fromRGB(239, 68, 68),
-        Info = Color3.fromRGB(14, 165, 233)
-    },
-    Presets = {
-        ["Ocean Blue"] = Color3.fromRGB(14, 165, 233),
-        ["Deep Cyan"] = Color3.fromRGB(6, 182, 212),
-        ["Emerald Sea"] = Color3.fromRGB(16, 185, 129),
-        ["Sunset Coral"] = Color3.fromRGB(244, 63, 94),
-        ["Amber Gold"] = Color3.fromRGB(245, 158, 11)
-    }
+-- ======================== COLORS (Ocean Blue) ========================
+local C = {
+    MainBG     = Color3.fromRGB(14, 18, 26),
+    SecBG      = Color3.fromRGB(20, 25, 35),
+    ElBG       = Color3.fromRGB(26, 33, 46),
+    ElHover    = Color3.fromRGB(32, 40, 56),
+    Border     = Color3.fromRGB(40, 50, 68),
+    Accent     = Color3.fromRGB(14, 165, 233),
+    Text       = Color3.fromRGB(243, 244, 246),
+    Muted      = Color3.fromRGB(148, 163, 184),
+    Success    = Color3.fromRGB(16, 185, 129),
+    Warning    = Color3.fromRGB(245, 158, 11),
+    Error      = Color3.fromRGB(239, 68, 68),
+    Info       = Color3.fromRGB(14, 165, 233),
+    White      = Color3.fromRGB(255, 255, 255),
+    Black      = Color3.fromRGB(0, 0, 0),
 }
 
--- ==================== UTILITY FUNCTIONS ====================
-local function TrackConn(conn)
-    table.insert(Library.Connections, conn)
-    return conn
+-- ======================== LIBRARY TABLE ========================
+local Library = {
+    flags = {},
+    connections = {},
+    sections = {},
+    elements = {},
+    accent = C.Accent,
+    unloaded = false,
+    visible = true,
+    rgb = false,
+    sounds = true,
+    toggleKey = Enum.KeyCode.RightShift,
+    notifyContainer = nil,
+    keybindListItems = {},
+    window = nil,
+    gui = nil,
+}
+
+-- ======================== UTILITIES ========================
+local function New(class, props)
+    local o = Instance.new(class)
+    for k, v in pairs(props) do
+        if type(k) == "number" then v.Parent = o
+        else o[k] = v end
+    end
+    return o
 end
 
-local function Create(className, props, children)
-    local inst = Instance.new(className)
-    for k, v in pairs(props or {}) do
-        inst[k] = v
-    end
-    for _, child in ipairs(children or {}) do
-        child.Parent = inst
-    end
-    return inst
-end
-
-local function Tween(obj, duration, props, style, dir)
-    if not obj or not obj.Parent then return nil end
-    local info = TweenInfo.new(
-        duration or 0.22,
-        style or Enum.EasingStyle.Quart,
-        dir or Enum.EasingDirection.Out
-    )
-    local tw = TweenService:Create(obj, info, props)
+local function Tw(obj, t, props, style, dir)
+    local ti = TweenInfo.new(t, style or Enum.EasingStyle.Quart, dir or Enum.EasingDirection.Out)
+    local tw = TS:Create(obj, ti, props)
     tw:Play()
     return tw
 end
 
-local function BindAccent(obj, prop)
-    table.insert(Library.ThemeObjects, {Object = obj, Property = prop})
-    obj[prop] = Library.Theme.Accent
-end
-
-function Library:SetAccent(color)
-    Library.Theme.Accent = color
-    for i = #Library.ThemeObjects, 1, -1 do
-        local item = Library.ThemeObjects[i]
-        if item.Object and item.Object.Parent then
-            item.Object[item.Property] = color
-        else
-            table.remove(Library.ThemeObjects, i)
-        end
-    end
-end
-
--- ==================== UI SOUND ENGINE ====================
-local SoundRoot = Create("Folder", {Name = "NovaSounds"})
-local SoundIds = {
-    Click = "rbxassetid://6895079853",
-    Hover = "rbxassetid://6895079775",
-    Notify = "rbxassetid://6026984224",
-    Error = "rbxassetid://550209561"
-}
-
-local function PlaySound(kind, volume, pitch)
-    if not Library.SoundEnabled then return end
-    pcall(function()
-        local s = Create("Sound", {
-            SoundId = SoundIds[kind] or SoundIds.Click,
-            Volume = volume or (kind == "Hover" and 0.12 or 0.28),
-            PlaybackSpeed = pitch or 1,
-            Parent = SoundRoot
-        })
-        s:Play()
-        task.delay(1, function()
-            if s then s:Destroy() end
-        end)
-    end)
-end
-
--- ==================== CLIPBOARD HELPER ====================
-function Library:SetClipboard(text)
-    local ok = pcall(function()
-        if typeof(setclipboard) == "function" then
-            setclipboard(tostring(text))
-        elseif typeof(toclipboard) == "function" then
-            toclipboard(tostring(text))
-        else
-            error("Clipboard API unavailable in this environment")
-        end
-    end)
-    if ok then
-        Library:Notify("Clipboard", "Copied to clipboard!", 2, "info")
-    else
-        Library:Notify("Clipboard", tostring(text), 3, "info")
-    end
-end
-
--- ==================== DRAGGABLE HELPER ====================
-local function MakeDraggable(target, handle)
-    handle = handle or target
-    local dragging, dragInput, dragStart, startPos = false, nil, nil, nil
-    local moved = false
-
-    TrackConn(handle.InputBegan:Connect(function(input)
-        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-            dragging = true
-            moved = false
-            dragStart = input.Position
-            startPos = target.Position
-            input.Changed:Connect(function()
-                if input.UserInputState == Enum.UserInputState.End then
-                    dragging = false
-                end
-            end)
-        end
-    end))
-
-    TrackConn(handle.InputChanged:Connect(function(input)
-        if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
-            dragInput = input
-        end
-    end))
-
-    TrackConn(UserInputService.InputChanged:Connect(function(input)
-        if input == dragInput and dragging then
-            local delta = input.Position - dragStart
-            if delta.Magnitude > 3 then moved = true end
-            Tween(target, 0.06, {
-                Position = UDim2.new(
-                    startPos.X.Scale,
-                    startPos.X.Offset + delta.X,
-                    startPos.Y.Scale,
-                    startPos.Y.Offset + delta.Y
-                )
-            }, Enum.EasingStyle.Sine)
-        end
-    end))
-
-    return function() return moved end
-end
-
--- ==================== SAFE CALL & ERROR SHAKE ====================
-local function ErrorShake(frame, stroke)
-    PlaySound("Error", 0.35, 1)
-    if stroke then
-        stroke.Color = Library.Theme.Error
-        task.delay(0.45, function()
-            if stroke and stroke.Parent then
-                Tween(stroke, 0.25, {Color = Library.Theme.Border})
-            end
-        end)
-    end
-    if frame and frame.Parent then
-        local orig = frame.Position
-        task.spawn(function()
-            local offsets = {-6, 6, -5, 5, -2, 0}
-            for _, ox in ipairs(offsets) do
-                if not frame.Parent then break end
-                Tween(frame, 0.045, {Position = UDim2.new(orig.X.Scale, orig.X.Offset + ox, orig.Y.Scale, orig.Y.Offset)}, Enum.EasingStyle.Sine)
-                task.wait(0.045)
-            end
-            if frame.Parent then frame.Position = orig end
-        end)
-    end
-end
-
-local function SafeCall(frame, stroke, fn, ...)
-    if type(fn) ~= "function" then return end
+local function Safe(fn, ...)
     local ok, err = pcall(fn, ...)
     if not ok then
-        ErrorShake(frame, stroke)
         Library:Notify("Callback Error", tostring(err), 4, "error")
     end
+    return ok, err
 end
 
--- ==================== HOVER SPOTLIGHT & 2PX SHIFT ====================
-local function AttachHoverFX(frame, stroke, labelPad, tooltipText, setTooltip)
-    local grad = Create("UIGradient", {
-        Color = ColorSequence.new({
-            ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 255, 255)),
-            ColorSequenceKeypoint.new(0.5, Color3.fromRGB(235, 248, 255)),
-            ColorSequenceKeypoint.new(1, Color3.fromRGB(255, 255, 255))
-        }),
-        Transparency = NumberSequence.new(0),
-        Parent = frame
-    })
-
-    TrackConn(frame.MouseEnter:Connect(function()
-        PlaySound("Hover")
-        Tween(frame, 0.2, {BackgroundColor3 = Library.Theme.BgHover})
-        if stroke then Tween(stroke, 0.2, {Color = Library.Theme.Accent}) end
-        if labelPad then Tween(labelPad, 0.2, {PaddingLeft = UDim.new(0, 2)}) end
-        if tooltipText and setTooltip then setTooltip(tooltipText, true) end
-    end))
-
-    TrackConn(frame.MouseMoved:Connect(function(x)
-        local absX = frame.AbsolutePosition.X
-        local absW = math.max(1, frame.AbsoluteSize.X)
-        local rel = math.clamp((x - absX) / absW, 0.05, 0.95)
-        grad.Offset = Vector2.new(rel - 0.5, 0)
-    end))
-
-    TrackConn(frame.MouseLeave:Connect(function()
-        Tween(frame, 0.2, {BackgroundColor3 = Library.Theme.BgElement})
-        if stroke then Tween(stroke, 0.2, {Color = Library.Theme.Border}) end
-        if labelPad then Tween(labelPad, 0.2, {PaddingLeft = UDim.new(0, 0)}) end
-        if tooltipText and setTooltip then setTooltip("", false) end
-    end))
+local function AddConn(conn)
+    table.insert(Library.connections, conn)
+    return conn
 end
 
--- ==================== ROOT GUI CREATION ====================
-local function GetSafeParent()
-    local ok, gui = pcall(function()
-        return LocalPlayer and LocalPlayer:WaitForChild("PlayerGui", 5)
-    end)
-    if ok and gui then return gui end
-    return game:GetService("CoreGui")
+local function SetAccent(color)
+    Library.accent = color
+    for _, el in ipairs(Library.elements) do
+        if el.accentStroke then Tw(el.accentStroke, 0.3, {Color = color}) end
+        if el.accentBg then Tw(el.accentBg, 0.3, {BackgroundColor3 = color}) end
+        if el.accentText then Tw(el.accentText, 0.3, {TextColor3 = color}) end
+    end
 end
 
-local ScreenGui = Create("ScreenGui", {
-    Name = "NovaOceanUI",
-    ResetOnSpawn = false,
+-- ======================== GUI SETUP ========================
+local gui = New("ScreenGui", {
+    Name = "NovaLibrary_" .. HS:GenerateGUID(false):sub(1,8),
+    ResetPlayerGuiOnDeath = false,
     ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
     IgnoreGuiInset = true,
-    Parent = GetSafeParent()
 })
-SoundRoot.Parent = ScreenGui
 
--- Automatic Responsive UIScale
-local GlobalScale = Create("UIScale", {Scale = 1, Parent = ScreenGui})
-local function UpdateResponsiveScale()
-    local cam = workspace.CurrentCamera
-    if not cam then return end
-    local vp = cam.ViewportSize
-    if vp.X < 650 or vp.Y < 450 then
-        GlobalScale.Scale = math.clamp(math.min(vp.X / 720, vp.Y / 500), 0.72, 1)
-    else
-        GlobalScale.Scale = 1
+pcall(function()
+    if gethui then gui.Parent = gethui()
+    elseif syn and syn.protect_gui then syn.protect_gui(gui); gui.Parent = game:GetService("CoreGui")
+    else gui.Parent = game:GetService("CoreGui") end
+end)
+if not gui.Parent then gui.Parent = LP:WaitForChild("PlayerGui") end
+Library.gui = gui
+
+-- ======================== SOUND SYSTEM ========================
+local SoundFolder = New("Folder", {Name = "NovaSounds", Parent = gui})
+local function PlaySound(type)
+    if not Library.sounds then return end
+    local s = New("Sound", {
+        Volume = 0.3,
+        PlayOnRemove = false,
+        Parent = SoundFolder,
+    })
+    if type == "click" then s.SoundId = "rbxassetid://6042053626"; s.Volume = 0.2
+    elseif type == "hover" then s.SoundId = "rbxassetid://6042053626"; s.Volume = 0.08
+    elseif type == "notify" then s.SoundId = "rbxassetid://9114128984"; s.Volume = 0.25
+    elseif type == "error" then s.SoundId = "rbxassetid://9114128984"; s.Volume = 0.3
     end
-end
-UpdateResponsiveScale()
-if workspace.CurrentCamera then
-    TrackConn(workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(UpdateResponsiveScale))
+    s:Play()
+    game:GetService("Debris"):AddItem(s, 2)
 end
 
--- ==================== NOTIFICATIONS CONTAINER ====================
-local NotifyHolder = Create("Frame", {
-    Name = "Notifications",
-    AnchorPoint = Vector2.new(1, 1),
-    Position = UDim2.new(1, -18, 1, -18),
-    Size = UDim2.new(0, 270, 1, -36),
+-- ======================== NOTIFICATIONS ========================
+local notifyContainer = New("Frame", {
+    Name = "NotifyContainer",
+    Size = UDim2.new(0, 280, 1, 0),
+    Position = UDim2.new(1, -290, 0, 10),
     BackgroundTransparency = 1,
-    ZIndex = 200,
-    Parent = ScreenGui
-}, {
-    Create("UIListLayout", {
-        Padding = UDim.new(0, 8),
-        VerticalAlignment = Enum.VerticalAlignment.Bottom,
-        HorizontalAlignment = Enum.HorizontalAlignment.Right,
-        SortOrder = Enum.SortOrder.LayoutOrder
-    })
+    Parent = gui,
 })
+local notifyLayout = New("UIListLayout", {
+    SortOrder = Enum.SortOrder.LayoutOrder,
+    VerticalAlignment = Enum.VerticalAlignment.Bottom,
+    Padding = UDim.new(0, 8),
+    Parent = notifyContainer,
+})
+Library.notifyContainer = notifyContainer
 
-function Library:Notify(title, message, duration, nType)
-    duration = duration or 3
-    local kind = string.lower(tostring(nType or "info"))
-    local color = Library.Theme.Info
-    local iconTxt = "i"
-    if kind == "success" then
-        color = Library.Theme.Success
-        iconTxt = "✓"
-    elseif kind == "warning" then
-        color = Library.Theme.Warning
-        iconTxt = "!"
-    elseif kind == "error" then
-        color = Library.Theme.Error
-        iconTxt = "✕"
-    end
+function Library:Notify(title, msg, dur, ntype)
+    dur = dur or 3
+    ntype = ntype or "info"
+    PlaySound(ntype == "error" and "error" or "notify")
+    local typeColor = ntype == "success" and C.Success or ntype == "warning" and C.Warning or ntype == "error" and C.Error or C.Info
+    local icon = ntype == "success" and "✓" or ntype == "warning" and "⚠" or ntype == "error" and "✕" or "ℹ"
 
-    PlaySound(kind == "error" and "Error" or "Notify")
-
-    local wrap = Create("Frame", {
-        Size = UDim2.new(1, 0, 0, 62),
-        BackgroundTransparency = 1,
-        Parent = NotifyHolder
-    })
-
-    local card = Create("Frame", {
-        Position = UDim2.new(1, 30, 0, 0),
-        Size = UDim2.new(1, 0, 1, 0),
-        BackgroundColor3 = Library.Theme.BgMain,
-        BackgroundTransparency = 0.05,
+    local toast = New("Frame", {
+        Size = UDim2.new(1, 0, 0, 60),
+        BackgroundColor3 = C.MainBG,
+        BackgroundTransparency = 0.08,
         ClipsDescendants = true,
-        Parent = wrap
-    }, {
-        Create("UICorner", {CornerRadius = UDim.new(0, 7)}),
-        Create("UIStroke", {Color = Library.Theme.Border, Thickness = 1})
+        Parent = notifyContainer,
     })
-
-    Create("Frame", {
-        Size = UDim2.new(0, 3, 1, 0),
-        BackgroundColor3 = color,
-        BorderSizePixel = 0,
-        Parent = card
+    New("UICorner", {CornerRadius = UDim.new(0, 8), Parent = toast})
+    New("UIStroke", {Color = C.Border, Thickness = 1, Parent = toast})
+    local leftBar = New("Frame", {
+        Size = UDim2.new(0, 4, 1, 0),
+        BackgroundColor3 = typeColor,
+        Parent = toast,
     })
+    New("UICorner", {CornerRadius = UDim.new(0, 2), Parent = leftBar})
 
-    Create("TextLabel", {
+    local iconLabel = New("TextLabel", {
+        Size = UDim2.new(0, 30, 0, 30),
         Position = UDim2.new(0, 12, 0, 8),
-        Size = UDim2.new(0, 18, 0, 18),
-        BackgroundColor3 = color,
-        BackgroundTransparency = 0.82,
-        Text = iconTxt,
-        TextColor3 = color,
+        BackgroundColor3 = typeColor,
+        BackgroundTransparency = 0.85,
+        Text = icon,
+        TextColor3 = typeColor,
+        TextSize = 16,
         Font = Enum.Font.GothamBold,
-        TextSize = 12,
-        Parent = card
-    }, {Create("UICorner", {CornerRadius = UDim.new(1, 0)})})
+        Parent = toast,
+    })
+    New("UICorner", {CornerRadius = UDim.new(0, 6), Parent = iconLabel})
 
-    Create("TextLabel", {
-        Position = UDim2.new(0, 36, 0, 8),
-        Size = UDim2.new(1, -44, 0, 18),
+    New("TextLabel", {
+        Size = UDim2.new(1, -55, 0, 18),
+        Position = UDim2.new(0, 48, 0, 8),
         BackgroundTransparency = 1,
-        Text = tostring(title or "Notification"),
-        TextColor3 = Library.Theme.Text,
-        Font = Enum.Font.GothamBold,
+        Text = title,
+        TextColor3 = C.Text,
         TextSize = 13,
+        Font = Enum.Font.GothamBold,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        Parent = toast,
+    })
+    New("TextLabel", {
+        Size = UDim2.new(1, -55, 0, 16),
+        Position = UDim2.new(0, 48, 0, 26),
+        BackgroundTransparency = 1,
+        Text = msg,
+        TextColor3 = C.Muted,
+        TextSize = 11,
+        Font = Enum.Font.Gotham,
         TextXAlignment = Enum.TextXAlignment.Left,
         TextTruncate = Enum.TextTruncate.AtEnd,
-        Parent = card
+        Parent = toast,
     })
 
-    Create("TextLabel", {
-        Position = UDim2.new(0, 36, 0, 27),
-        Size = UDim2.new(1, -44, 0, 24),
-        BackgroundTransparency = 1,
-        Text = tostring(message or ""),
-        TextColor3 = Library.Theme.TextMuted,
-        Font = Enum.Font.Gotham,
-        TextSize = 11,
-        TextWrapped = true,
-        TextXAlignment = Enum.TextXAlignment.Left,
-        TextYAlignment = Enum.TextYAlignment.Top,
-        Parent = card
-    })
-
-    -- Shrinking Notification Progress Bar
-    local prog = Create("Frame", {
-        AnchorPoint = Vector2.new(0, 1),
-        Position = UDim2.new(0, 0, 1, 0),
+    -- Progress Bar
+    local prog = New("Frame", {
         Size = UDim2.new(1, 0, 0, 3),
-        BackgroundColor3 = color,
-        BorderSizePixel = 0,
-        Parent = card
+        Position = UDim2.new(0, 0, 1, -3),
+        BackgroundColor3 = typeColor,
+        Parent = toast,
     })
+    Tw(prog, dur, {Size = UDim2.new(0, 0, 0, 3)}, Enum.EasingStyle.Linear)
 
-    Tween(card, 0.28, {Position = UDim2.new(0, 0, 0, 0)}, Enum.EasingStyle.Back)
-    Tween(prog, duration, {Size = UDim2.new(0, 0, 0, 3)}, Enum.EasingStyle.Linear)
+    toast.Size = UDim2.new(1, 0, 0, 0)
+    Tw(toast, 0.3, {Size = UDim2.new(1, 0, 0, 60)}, Enum.EasingStyle.Back)
 
-    task.delay(duration, function()
-        if card and card.Parent then
-            Tween(card, 0.25, {Position = UDim2.new(1, 40, 0, 0), BackgroundTransparency = 1})
-            task.wait(0.26)
-            if wrap then wrap:Destroy() end
-        end
+    task.delay(dur, function()
+        Tw(toast, 0.25, {Size = UDim2.new(1, 0, 0, 0), BackgroundTransparency = 1})
+        task.delay(0.3, function() toast:Destroy() end)
     end)
 end
 
--- ==================== UNLOAD / AUTO-CLEANUP ====================
-function Library:Unload()
-    PlaySound("Notify")
-    for _, conn in ipairs(Library.Connections) do
-        pcall(function() conn:Disconnect() end)
+-- ======================== WATERMARK ========================
+local watermark = New("Frame", {
+    Name = "Watermark",
+    Size = UDim2.new(0, 280, 0, 32),
+    Position = UDim2.new(0.5, -140, 0, 12),
+    BackgroundColor3 = C.MainBG,
+    BackgroundTransparency = 0.08,
+    ZIndex = 100,
+    Active = true,
+    Parent = gui,
+})
+New("UICorner", {CornerRadius = UDim.new(0, 8), Parent = watermark})
+local wmStroke = New("UIStroke", {Color = C.Border, Thickness = 1, Parent = watermark})
+table.insert(Library.elements, {accentStroke = wmStroke})
+local wmTopBar = New("Frame", {
+    Size = UDim2.new(1, 0, 0, 2),
+    BackgroundColor3 = C.Accent,
+    Parent = watermark,
+})
+table.insert(Library.elements, {accentBg = wmTopBar})
+
+local wmTitle = New("TextLabel", {
+    Size = UDim2.new(0, 80, 1, 0),
+    Position = UDim2.new(0, 10, 0, 0),
+    BackgroundTransparency = 1,
+    Text = "NOVA HUB",
+    TextColor3 = C.Text,
+    TextSize = 12,
+    Font = Enum.Font.GothamBold,
+    TextXAlignment = Enum.TextXAlignment.Left,
+    Parent = watermark,
+})
+
+local fpsLabel = New("TextLabel", {
+    Size = UDim2.new(0, 60, 1, 0),
+    Position = UDim2.new(0, 100, 0, 0),
+    BackgroundTransparency = 1,
+    Text = "FPS: 60",
+    TextColor3 = C.Muted,
+    TextSize = 11,
+    Font = Enum.Font.Gotham,
+    TextXAlignment = Enum.TextXAlignment.Left,
+    Parent = watermark,
+})
+
+local pingLabel = New("TextLabel", {
+    Size = UDim2.new(0, 70, 1, 0),
+    Position = UDim2.new(0, 170, 0, 0),
+    BackgroundTransparency = 1,
+    Text = "Ping: 0ms",
+    TextColor3 = C.Muted,
+    TextSize = 11,
+    Font = Enum.Font.Gotham,
+    TextXAlignment = Enum.TextXAlignment.Left,
+    Parent = watermark,
+})
+
+-- Watermark Drag
+local wmDrag = false
+AddConn(watermark.InputBegan:Connect(function(inp)
+    if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
+        wmDrag = true
+        local startPos = inp.Position
+        local startWmPos = watermark.Position
+        local moveConn
+        moveConn = UIS.InputChanged:Connect(function(mv)
+            if not wmDrag then moveConn:Disconnect() return end
+            if mv.UserInputType == Enum.UserInputType.MouseMovement or mv.UserInputType == Enum.UserInputType.Touch then
+                local delta = mv.Position - startPos
+                watermark.Position = UDim2.new(startWmPos.X.Scale, startWmPos.X.Offset + delta.X, startWmPos.Y.Scale, startWmPos.Y.Offset + delta.Y)
+            end
+        end)
     end
-    table.clear(Library.Connections)
-    if ScreenGui then
-        ScreenGui:Destroy()
+end))
+AddConn(watermark.InputEnded:Connect(function(inp)
+    if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then wmDrag = false end
+end))
+
+-- FPS & Ping Update with Pulse
+local fpsFrames = 0
+local lastFpsTime = tick()
+AddConn(RS.Heartbeat:Connect(function()
+    fpsFrames = fpsFrames + 1
+    local now = tick()
+    if now - lastFpsTime >= 1 then
+        local fps = fpsFrames
+        fpsFrames = 0
+        lastFpsTime = now
+        fpsLabel.Text = "FPS: " .. fps
+        Tw(fpsLabel, 0.15, {TextColor3 = Library.accent})
+        task.delay(0.2, function() Tw(fpsLabel, 0.3, {TextColor3 = C.Muted}) end)
+
+        local ping = 0
+        pcall(function()
+            ping = math.floor(Stats.Network.ServerStatsItem["Data Ping"]:GetValue())
+        end)
+        pingLabel.Text = "Ping: " .. ping .. "ms"
+        Tw(pingLabel, 0.15, {TextColor3 = Library.accent})
+        task.delay(0.2, function() Tw(pingLabel, 0.3, {TextColor3 = C.Muted}) end)
     end
+end))
+
+-- ======================== KEYBIND LIST OVERLAY ========================
+local kbList = New("Frame", {
+    Name = "KeybindList",
+    Size = UDim2.new(0, 180, 0, 40),
+    Position = UDim2.new(0, 15, 0.4, 0),
+    BackgroundColor3 = C.MainBG,
+    BackgroundTransparency = 0.08,
+    ClipsDescendants = true,
+    ZIndex = 99,
+    Active = true,
+    Parent = gui,
+})
+New("UICorner", {CornerRadius = UDim.new(0, 8), Parent = kbList})
+local kbStroke = New("UIStroke", {Color = C.Border, Thickness = 1, Parent = kbList})
+table.insert(Library.elements, {accentStroke = kbStroke})
+local kbTopBar = New("Frame", {
+    Size = UDim2.new(1, 0, 0, 2),
+    BackgroundColor3 = C.Accent,
+    Parent = kbList,
+})
+table.insert(Library.elements, {accentBg = kbTopBar})
+
+local kbHeader = New("TextLabel", {
+    Size = UDim2.new(1, 0, 0, 32),
+    BackgroundColor3 = C.SecBG,
+    Text = "  ⌨ Active Keybinds",
+    TextColor3 = C.Text,
+    TextSize = 12,
+    Font = Enum.Font.GothamBold,
+    TextXAlignment = Enum.TextXAlignment.Left,
+    Parent = kbList,
+})
+local kbContent = New("Frame", {
+    Size = UDim2.new(1, 0, 1, -32),
+    Position = UDim2.new(0, 0, 0, 32),
+    BackgroundTransparency = 1,
+    Parent = kbList,
+})
+local kbListLayout = New("UIListLayout", {
+    SortOrder = Enum.SortOrder.LayoutOrder,
+    Padding = UDim.new(0, 2),
+    Parent = kbContent,
+})
+AddConn(kbListLayout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
+    local h = kbListLayout.AbsoluteContentSize.Y + 36
+    Tw(kbList, 0.25, {Size = UDim2.new(0, 180, 0, math.max(40, h))})
+end))
+
+-- KB List Drag
+local kbDrag = false
+AddConn(kbHeader.InputBegan:Connect(function(inp)
+    if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
+        kbDrag = true
+        local startPos = inp.Position
+        local startPos2 = kbList.Position
+        local mc
+        mc = UIS.InputChanged:Connect(function(mv)
+            if not kbDrag then mc:Disconnect() return end
+            if mv.UserInputType == Enum.UserInputType.MouseMovement or mv.UserInputType == Enum.UserInputType.Touch then
+                local d = mv.Position - startPos
+                kbList.Position = UDim2.new(startPos2.X.Scale, startPos2.X.Offset + d.X, startPos2.Y.Scale, startPos2.Y.Offset + d.Y)
+            end
+        end)
+    end
+end))
+AddConn(kbHeader.InputEnded:Connect(function(inp)
+    if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then kbDrag = false end
+end))
+
+local function AddKeybindItem(name, key)
+    local item = New("Frame", {
+        Size = UDim2.new(1, -10, 0, 24),
+        BackgroundTransparency = 1,
+        Parent = kbContent,
+    })
+    New("UICorner", {CornerRadius = UDim.new(0, 4), Parent = item})
+    local nameLabel = New("TextLabel", {
+        Size = UDim2.new(1, -50, 1, 0),
+        Position = UDim2.new(0, 8, 0, 0),
+        BackgroundTransparency = 1,
+        Text = name,
+        TextColor3 = C.Muted,
+        TextSize = 11,
+        Font = Enum.Font.Gotham,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        Parent = item,
+    })
+    local keyLabel = New("TextLabel", {
+        Size = UDim2.new(0, 42, 1, 0),
+        Position = UDim2.new(1, -46, 0, 0),
+        BackgroundTransparency = 1,
+        Text = "[" .. key .. "]",
+        TextColor3 = Library.accent,
+        TextSize = 11,
+        Font = Enum.Font.GothamBold,
+        TextXAlignment = Enum.TextXAlignment.Right,
+        Parent = item,
+    })
+    table.insert(Library.elements, {accentText = keyLabel})
+    Library.keybindListItems[name] = {frame = item, keyLabel = keyLabel}
+    return item
 end
 
--- ==================== CONFIG SERIALIZATION ====================
-local function EncodeFlags()
-    local data = {}
-    for k, v in pairs(Library.flags) do
-        if typeof(v) == "Color3" then
-            data[k] = {__type = "Color3", r = v.R, g = v.G, b = v.B}
-        else
-            data[k] = v
-        end
-    end
-    return HttpService:JSONEncode(data)
-end
-
-local function ApplyEncodedFlags(jsonStr)
-    local ok, decoded = pcall(function() return HttpService:JSONDecode(jsonStr) end)
-    if not ok or type(decoded) ~= "table" then return false end
-    for k, v in pairs(decoded) do
-        local parsed = v
-        if type(v) == "table" and v.__type == "Color3" then
-            parsed = Color3.new(v.r, v.g, v.b)
-        end
-        Library.flags[k] = parsed
-        if Library.Items[k] and Library.Items[k].Set then
-            pcall(Library.Items[k].Set, parsed)
-        end
-    end
-    return true
-end
-
-local function SaveFileSafe(name, content)
-    Library.SavedConfigs[name] = content
-    pcall(function()
-        if typeof(isfolder) == "function" and typeof(makefolder) == "function" and typeof(writefile) == "function" then
-            if not isfolder(Library.FolderName) then makefolder(Library.FolderName) end
-            writefile(Library.FolderName .. "/" .. name .. ".json", content)
-        end
+local function PulseKeybindItem(name)
+    local item = Library.keybindListItems[name]
+    if not item then return end
+    Tw(item.frame, 0.1, {BackgroundColor3 = Library.accent, BackgroundTransparency = 0.7})
+    task.delay(0.15, function()
+        Tw(item.frame, 0.35, {BackgroundTransparency = 1})
     end)
 end
 
-local function LoadFileSafe(name)
-    if Library.SavedConfigs[name] then return Library.SavedConfigs[name] end
-    local content = nil
-    pcall(function()
-        if typeof(isfile) == "function" and typeof(readfile) == "function" then
-            local p = Library.FolderName .. "/" .. name .. ".json"
-            if isfile(p) then content = readfile(p) end
-        end
-    end)
-    return content
-end
+-- ======================== MOBILE TOGGLE BUTTON ========================
+local isMobile = UIS.TouchEnabled and not UIS.KeyboardEnabled
+local mobileBtn = New("TextButton", {
+    Name = "MobileToggle",
+    Size = UDim2.new(0, 48, 0, 48),
+    Position = UDim2.new(0, 15, 1, -65),
+    BackgroundColor3 = C.MainBG,
+    Text = "☰",
+    TextColor3 = C.Text,
+    TextSize = 22,
+    Font = Enum.Font.GothamBold,
+    ZIndex = 101,
+    Active = true,
+    Visible = isMobile,
+    Parent = gui,
+})
+New("UICorner", {CornerRadius = UDim.new(1, 0), Parent = mobileBtn})
+local mbStroke = New("UIStroke", {Color = Library.accent, Thickness = 2, Parent = mobileBtn})
+table.insert(Library.elements, {accentStroke = mbStroke})
 
-local function DeleteFileSafe(name)
-    Library.SavedConfigs[name] = nil
-    pcall(function()
-        if typeof(isfile) == "function" and typeof(delfile) == "function" then
-            local p = Library.FolderName .. "/" .. name .. ".json"
-            if isfile(p) then delfile(p) end
-        end
-    end)
-end
-
-local function ListConfigsSafe()
-    local names = {"Default"}
-    local seen = {["Default"] = true}
-    for k in pairs(Library.SavedConfigs) do
-        if not seen[k] then table.insert(names, k); seen[k] = true end
+-- Mobile btn drag
+local mbDrag = false
+AddConn(mobileBtn.InputBegan:Connect(function(inp)
+    if inp.UserInputType == Enum.UserInputType.Touch then
+        mbDrag = true
+        local sp = inp.Position; local sPos = mobileBtn.Position
+        local mc
+        mc = UIS.InputChanged:Connect(function(mv)
+            if not mbDrag then mc:Disconnect() return end
+            if mv.UserInputType == Enum.UserInputType.Touch then
+                local d = mv.Position - sp
+                mobileBtn.Position = UDim2.new(sPos.X.Scale, sPos.X.Offset + d.X, sPos.Y.Scale, sPos.Y.Offset + d.Y)
+            end
+        end)
     end
-    pcall(function()
-        if typeof(isfolder) == "function" and typeof(listfiles) == "function" and isfolder(Library.FolderName) then
-            for _, file in ipairs(listfiles(Library.FolderName)) do
-                local n = file:match("([^/\\]+)%.json$")
-                if n and not seen[n] then
-                    table.insert(names, n)
-                    seen[n] = true
-                end
+end))
+AddConn(mobileBtn.InputEnded:Connect(function(inp)
+    if inp.UserInputType == Enum.UserInputType.Touch then mbDrag = false end
+end))
+AddConn(mobileBtn.MouseButton1Click:Connect(function()
+    Library.visible = not Library.visible
+    if Library.window then
+        Tw(Library.window, 0.25, {BackgroundTransparency = Library.visible and 0.08 or 1})
+        for _, c in ipairs(Library.window:GetChildren()) do
+            if c:IsA("Frame") or c:IsA("TextLabel") or c:IsA("TextButton") or c:IsA("ScrollingFrame") then
+                Tw(c, 0.25, {BackgroundTransparency = Library.visible and c:GetAttribute("OrigBT") or 1, TextTransparency = Library.visible and 0 or 1})
             end
         end
-    end)
-    return names
-end
-
--- ==================== KEY PARSER ====================
-local function ParseKey(val)
-    if typeof(val) == "EnumItem" then return val end
-    if type(val) == "string" then
-        if Enum.UserInputType[val] then return Enum.UserInputType[val] end
-        if Enum.KeyCode[val] then return Enum.KeyCode[val] end
     end
-    return Enum.KeyCode.Unknown
-end
+end))
 
-local function FormatKey(enumItem)
-    if not enumItem or enumItem == Enum.KeyCode.Unknown then return "None" end
-    local name = enumItem.Name
-    name = name:gsub("MouseButton", "MB")
-    return name
-end
+-- ======================== MAIN WINDOW ========================
+function Library:CreateWindow(title, opts)
+    opts = opts or {}
+    local w = opts.Width or 330
+    local h = opts.Height or 480
 
--- ==================== MAIN WINDOW CREATION ====================
-function Library:CreateWindow(title, options)
-    options = options or {}
-    local winTitle = tostring(title or "NOVA Hub")
-    local initW = math.clamp(tonumber(options.Width) or 640, 310, 950)
-    local initH = math.clamp(tonumber(options.Height) or 460, 320, 720)
-
-    -- Tooltip Overlay
-    local Tooltip = Create("TextLabel", {
-        Size = UDim2.new(0, 0, 0, 24),
-        AutomaticSize = Enum.AutomaticSize.X,
-        BackgroundColor3 = Library.Theme.BgMain,
-        TextColor3 = Library.Theme.Text,
-        Font = Enum.Font.GothamMedium,
-        TextSize = 11,
-        Text = "",
-        Visible = false,
-        ZIndex = 300,
-        Parent = ScreenGui
-    }, {
-        Create("UICorner", {CornerRadius = UDim.new(0, 5)}),
-        Create("UIPadding", {PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 8)}),
-        Create("UIStroke", {Color = Library.Theme.Accent, Thickness = 1})
-    })
-
-    local function SetTooltip(txt, show)
-        Tooltip.Text = txt
-        Tooltip.Visible = show and txt ~= ""
-    end
-
-    TrackConn(UserInputService.InputChanged:Connect(function(inp)
-        if Tooltip.Visible and inp.UserInputType == Enum.UserInputType.MouseMovement then
-            Tooltip.Position = UDim2.new(0, inp.Position.X + 14, 0, inp.Position.Y + 14)
-        end
-    end))
-
-    -- ========== 1. TOP DRAGGABLE WATERMARK (WITH PULSE) ==========
-    local Watermark = Create("Frame", {
-        Name = "Watermark",
-        AnchorPoint = Vector2.new(0.5, 0),
-        Position = UDim2.new(0.5, 0, 0, 12),
-        Size = UDim2.new(0, 0, 0, 30),
-        AutomaticSize = Enum.AutomaticSize.X,
-        BackgroundColor3 = Library.Theme.BgMain,
+    local win = New("Frame", {
+        Name = "MainWindow",
+        Size = UDim2.new(0, w, 0, h),
+        Position = UDim2.new(0.5, -w/2, 0.5, -h/2),
+        BackgroundColor3 = C.MainBG,
         BackgroundTransparency = 0.08,
-        ZIndex = 90,
-        Parent = ScreenGui
-    }, {
-        Create("UICorner", {CornerRadius = UDim.new(0, 7)}),
-        Create("UIStroke", {Color = Library.Theme.Border, Thickness = 1}),
-        Create("UIPadding", {PaddingLeft = UDim.new(0, 12), PaddingRight = UDim.new(0, 12)})
+        ClipsDescendants = true,
+        Active = true,
+        ZIndex = 50,
+        Parent = gui,
+    })
+    New("UICorner", {CornerRadius = UDim.new(0, 10), Parent = win})
+    local winStroke = New("UIStroke", {Color = C.Border, Thickness = 1, Parent = win})
+    table.insert(Library.elements, {accentStroke = winStroke})
+    Library.window = win
+
+    -- Header
+    local header = New("Frame", {
+        Size = UDim2.new(1, 0, 0, 46),
+        BackgroundColor3 = C.SecBG,
+        ZIndex = 52,
+        Parent = win,
+    })
+    local headerLine = New("Frame", {
+        Size = UDim2.new(1, 0, 0, 1),
+        Position = UDim2.new(0, 0, 1, -1),
+        BackgroundColor3 = C.Border,
+        Parent = header,
     })
 
-    local wmTopAccent = Create("Frame", {
-        Position = UDim2.new(0, -12, 0, 0),
-        Size = UDim2.new(1, 24, 0, 2),
-        BorderSizePixel = 0,
-        Parent = Watermark
-    })
-    BindAccent(wmTopAccent, "BackgroundColor3")
-
-    local wmRow = Create("Frame", {
-        Size = UDim2.new(0, 0, 1, 0),
-        AutomaticSize = Enum.AutomaticSize.X,
+    New("TextLabel", {
+        Size = UDim2.new(0, 140, 1, 0),
+        Position = UDim2.new(0, 14, 0, 0),
         BackgroundTransparency = 1,
-        Parent = Watermark
-    }, {
-        Create("UIListLayout", {
-            FillDirection = Enum.FillDirection.Horizontal,
-            VerticalAlignment = Enum.VerticalAlignment.Center,
-            Padding = UDim.new(0, 8)
-        })
-    })
-
-    local wmName = Create("TextLabel", {
-        Size = UDim2.new(0, 0, 1, 0),
-        AutomaticSize = Enum.AutomaticSize.X,
-        BackgroundTransparency = 1,
-        Text = "⚡ " .. winTitle,
-        TextColor3 = Library.Theme.Text,
+        Text = "⚡ " .. title,
+        TextColor3 = C.Text,
+        TextSize = 14,
         Font = Enum.Font.GothamBold,
-        TextSize = 12,
-        Parent = wmRow
+        TextXAlignment = Enum.TextXAlignment.Left,
+        ZIndex = 53,
+        Parent = header,
     })
-    BindAccent(wmName, "TextColor3")
 
-    Create("TextLabel", {
-        Size = UDim2.new(0, 6, 1, 0),
+    -- Search Bar
+    local searchBar = New("Frame", {
+        Size = UDim2.new(0, 120, 0, 26),
+        Position = UDim2.new(1, -170, 0.5, -13),
+        BackgroundColor3 = C.ElBG,
+        ZIndex = 53,
+        Parent = header,
+    })
+    New("UICorner", {CornerRadius = UDim.new(0, 6), Parent = searchBar})
+    New("UIStroke", {Color = C.Border, Thickness = 1, Parent = searchBar})
+    New("TextLabel", {
+        Size = UDim2.new(0, 20, 1, 0),
+        Position = UDim2.new(0, 4, 0, 0),
         BackgroundTransparency = 1,
-        Text = "|",
-        TextColor3 = Library.Theme.Border,
+        Text = "🔍",
+        TextSize = 11,
+        ZIndex = 54,
+        Parent = searchBar,
+    })
+    local searchInput = New("TextBox", {
+        Size = UDim2.new(1, -26, 1, 0),
+        Position = UDim2.new(0, 24, 0, 0),
+        BackgroundTransparency = 1,
+        Text = "",
+        PlaceholderText = "Search...",
+        PlaceholderColor3 = C.Muted,
+        TextColor3 = C.Text,
+        TextSize = 11,
         Font = Enum.Font.Gotham,
-        TextSize = 12,
-        Parent = wmRow
+        TextXAlignment = Enum.TextXAlignment.Left,
+        ClearTextOnFocus = false,
+        ZIndex = 54,
+        Parent = searchBar,
     })
 
-    local fpsLabel = Create("TextLabel", {
-        Size = UDim2.new(0, 0, 1, 0),
-        AutomaticSize = Enum.AutomaticSize.X,
-        BackgroundTransparency = 1,
-        Text = "FPS: 60",
-        TextColor3 = Library.Theme.Text,
-        Font = Enum.Font.GothamMedium,
-        TextSize = 12,
-        Parent = wmRow
+    -- Minimize & Close Buttons
+    local minBtn = New("TextButton", {
+        Size = UDim2.new(0, 26, 0, 26),
+        Position = UDim2.new(1, -62, 0.5, -13),
+        BackgroundColor3 = C.ElBG,
+        Text = "—",
+        TextColor3 = C.Muted,
+        TextSize = 14,
+        Font = Enum.Font.GothamBold,
+        ZIndex = 53,
+        Parent = header,
     })
-    local fpsScale = Create("UIScale", {Scale = 1, Parent = fpsLabel})
+    New("UICorner", {CornerRadius = UDim.new(0, 6), Parent = minBtn})
+    New("UIStroke", {Color = C.Border, Thickness = 1, Parent = minBtn})
 
-    Create("TextLabel", {
-        Size = UDim2.new(0, 6, 1, 0),
-        BackgroundTransparency = 1,
-        Text = "|",
-        TextColor3 = Library.Theme.Border,
-        Font = Enum.Font.Gotham,
-        TextSize = 12,
-        Parent = wmRow
+    local closeBtn = New("TextButton", {
+        Size = UDim2.new(0, 26, 0, 26),
+        Position = UDim2.new(1, -32, 0.5, -13),
+        BackgroundColor3 = C.ElBG,
+        Text = "✕",
+        TextColor3 = C.Muted,
+        TextSize = 13,
+        Font = Enum.Font.GothamBold,
+        ZIndex = 53,
+        Parent = header,
     })
+    New("UICorner", {CornerRadius = UDim.new(0, 6), Parent = closeBtn})
+    New("UIStroke", {Color = C.Border, Thickness = 1, Parent = closeBtn})
 
-    local pingLabel = Create("TextLabel", {
-        Size = UDim2.new(0, 0, 1, 0),
-        AutomaticSize = Enum.AutomaticSize.X,
-        BackgroundTransparency = 1,
-        Text = "Ping: 0ms",
-        TextColor3 = Library.Theme.Text,
-        Font = Enum.Font.GothamMedium,
-        TextSize = 12,
-        Parent = wmRow
-    })
-    local pingScale = Create("UIScale", {Scale = 1, Parent = pingLabel})
-
-    MakeDraggable(Watermark, Watermark)
-
-    local function PulseWM(lbl, sc, newText)
-        if lbl.Text ~= newText then
-            lbl.Text = newText
-            lbl.TextColor3 = Library.Theme.Accent
-            Tween(sc, 0.14, {Scale = 1.12}, Enum.EasingStyle.Quad)
-            task.delay(0.15, function()
-                if lbl and lbl.Parent then
-                    Tween(sc, 0.2, {Scale = 1})
-                    Tween(lbl, 0.25, {TextColor3 = Library.Theme.Text})
+    -- Window Drag
+    local winDrag = false
+    AddConn(header.InputBegan:Connect(function(inp)
+        if inp.UserInputType == Enum.UserInputType.MouseButton1 then
+            if inp.Position.X > header.AbsolutePosition.X + header.AbsoluteSize.X - 70 then return end
+            winDrag = true
+            local sp = inp.Position; local sPos = win.Position
+            local mc
+            mc = UIS.InputChanged:Connect(function(mv)
+                if not winDrag then mc:Disconnect() return end
+                if mv.UserInputType == Enum.UserInputType.MouseMovement then
+                    local d = mv.Position - sp
+                    win.Position = UDim2.new(sPos.X.Scale, sPos.X.Offset + d.X, sPos.Y.Scale, sPos.Y.Offset + d.Y)
                 end
             end)
         end
-    end
-
-    -- ========== 2. LEFT DRAGGABLE KEYBIND LIST OVERLAY ==========
-    local KeybindOverlay = Create("Frame", {
-        Name = "KeybindList",
-        AnchorPoint = Vector2.new(0, 0.5),
-        Position = UDim2.new(0, 16, 0.45, 0),
-        Size = UDim2.new(0, 180, 0, 0),
-        AutomaticSize = Enum.AutomaticSize.Y,
-        BackgroundColor3 = Library.Theme.BgMain,
-        BackgroundTransparency = 0.08,
-        ZIndex = 89,
-        Parent = ScreenGui
-    }, {
-        Create("UICorner", {CornerRadius = UDim.new(0, 7)}),
-        Create("UIStroke", {Color = Library.Theme.Border, Thickness = 1})
-    })
-
-    local kbTopBar = Create("Frame", {
-        Size = UDim2.new(1, 0, 0, 2),
-        BorderSizePixel = 0,
-        Parent = KeybindOverlay
-    })
-    BindAccent(kbTopBar, "BackgroundColor3")
-
-    local kbHeader = Create("TextLabel", {
-        Position = UDim2.new(0, 0, 0, 2),
-        Size = UDim2.new(1, 0, 0, 26),
-        BackgroundColor3 = Library.Theme.BgSecondary,
-        BorderSizePixel = 0,
-        Text = "  ⌨ Active Keybinds",
-        TextColor3 = Library.Theme.Text,
-        Font = Enum.Font.GothamBold,
-        TextSize = 11,
-        TextXAlignment = Enum.TextXAlignment.Left,
-        Parent = KeybindOverlay
-    })
-    MakeDraggable(KeybindOverlay, kbHeader)
-
-    local kbListHolder = Create("Frame", {
-        Position = UDim2.new(0, 0, 0, 28),
-        Size = UDim2.new(1, 0, 0, 0),
-        AutomaticSize = Enum.AutomaticSize.Y,
-        BackgroundTransparency = 1,
-        Parent = KeybindOverlay
-    }, {
-        Create("UIListLayout", {Padding = UDim.new(0, 3), SortOrder = Enum.SortOrder.LayoutOrder}),
-        Create("UIPadding", {
-            PaddingTop = UDim.new(0, 6),
-            PaddingBottom = UDim.new(0, 6),
-            PaddingLeft = UDim.new(0, 8),
-            PaddingRight = UDim.new(0, 8)
-        })
-    })
-
-    local function CreateKeybindEntry(labelName, keyText)
-        local row = Create("Frame", {
-            Size = UDim2.new(1, 0, 0, 20),
-            BackgroundColor3 = Library.Theme.BgElement,
-            BackgroundTransparency = 1,
-            Parent = kbListHolder
-        }, {Create("UICorner", {CornerRadius = UDim.new(0, 4)})})
-
-        local rowStroke = Create("UIStroke", {
-            Color = Library.Theme.Accent,
-            Transparency = 1,
-            Thickness = 1,
-            Parent = row
-        })
-
-        local nLbl = Create("TextLabel", {
-            Position = UDim2.new(0, 4, 0, 0),
-            Size = UDim2.new(1, -56, 1, 0),
-            BackgroundTransparency = 1,
-            Text = labelName,
-            TextColor3 = Library.Theme.TextMuted,
-            Font = Enum.Font.Gotham,
-            TextSize = 11,
-            TextXAlignment = Enum.TextXAlignment.Left,
-            TextTruncate = Enum.TextTruncate.AtEnd,
-            Parent = row
-        })
-
-        local kLbl = Create("TextLabel", {
-            AnchorPoint = Vector2.new(1, 0),
-            Position = UDim2.new(1, -4, 0, 0),
-            Size = UDim2.new(0, 50, 1, 0),
-            BackgroundTransparency = 1,
-            Text = "[" .. keyText .. "]",
-            Font = Enum.Font.GothamBold,
-            TextSize = 11,
-            TextXAlignment = Enum.TextXAlignment.Right,
-            Parent = row
-        })
-        BindAccent(kLbl, "TextColor3")
-
-        return {
-            SetKey = function(newK) kLbl.Text = "[" .. newK .. "]" end,
-            SetActive = function(state)
-                nLbl.TextColor3 = state and Library.Theme.Text or Library.Theme.TextMuted
-            end,
-            Pulse = function()
-                row.BackgroundColor3 = Library.Theme.Accent
-                row.BackgroundTransparency = 0.72
-                rowStroke.Color = Library.Theme.Accent
-                rowStroke.Transparency = 0.2
-                Tween(row, 0.4, {BackgroundTransparency = 1})
-                Tween(rowStroke, 0.4, {Transparency = 1})
-            end
-        }
-    end
-
-    local uiKbEntry = CreateKeybindEntry("Toggle UI", FormatKey(Library.ToggleKey))
-    uiKbEntry.SetActive(true)
-
-    -- ========== 3. MOBILE FLOATING TOGGLE BUTTON ==========
-    local MobileBtn = Create("TextButton", {
-        Name = "MobileToggle",
-        Position = UDim2.new(0, 22, 1, -76),
-        Size = UDim2.new(0, 46, 0, 46),
-        BackgroundColor3 = Library.Theme.BgMain,
-        Text = "UI",
-        Font = Enum.Font.GothamBlack,
-        TextSize = 13,
-        AutoButtonColor = false,
-        ZIndex = 120,
-        Parent = ScreenGui
-    }, {Create("UICorner", {CornerRadius = UDim.new(1, 0)})})
-    BindAccent(MobileBtn, "TextColor3")
-    local mobStroke = Create("UIStroke", {Thickness = 2, Parent = MobileBtn})
-    BindAccent(mobStroke, "Color")
-    local mobScale = Create("UIScale", {Scale = 1, Parent = MobileBtn})
-    local wasMobileDragged = MakeDraggable(MobileBtn, MobileBtn)
-
-    -- ========== 4. MAIN WINDOW ==========
-    local MainWin = Create("Frame", {
-        Name = "MainWindow",
-        AnchorPoint = Vector2.new(0.5, 0.5),
-        Position = UDim2.new(0.5, 0, 0.5, 0),
-        Size = UDim2.new(0, initW, 0, initH),
-        BackgroundColor3 = Library.Theme.BgMain,
-        BackgroundTransparency = 0.04,
-        ClipsDescendants = true,
-        Parent = ScreenGui
-    }, {
-        Create("UICorner", {CornerRadius = UDim.new(0, 9)}),
-        Create("UIStroke", {Color = Library.Theme.Border, Thickness = 1})
-    })
-    local WinScale = Create("UIScale", {Scale = 1, Parent = MainWin})
-
-    -- Window Header
-    local Header = Create("Frame", {
-        Size = UDim2.new(1, 0, 0, 42),
-        BackgroundColor3 = Library.Theme.BgSecondary,
-        BorderSizePixel = 0,
-        Parent = MainWin
-    })
-    Create("Frame", {
-        Position = UDim2.new(0, 0, 1, -1),
-        Size = UDim2.new(1, 0, 0, 1),
-        BackgroundColor3 = Library.Theme.Border,
-        BorderSizePixel = 0,
-        Parent = Header
-    })
-    MakeDraggable(MainWin, Header)
-
-    local TitleDot = Create("Frame", {
-        AnchorPoint = Vector2.new(0, 0.5),
-        Position = UDim2.new(0, 12, 0.5, 0),
-        Size = UDim2.new(0, 8, 0, 8),
-        Parent = Header
-    }, {Create("UICorner", {CornerRadius = UDim.new(1, 0)})})
-    BindAccent(TitleDot, "BackgroundColor3")
-
-    local TitleLbl = Create("TextLabel", {
-        Position = UDim2.new(0, 26, 0, 0),
-        Size = UDim2.new(0, 150, 1, 0),
-        BackgroundTransparency = 1,
-        Text = winTitle,
-        TextColor3 = Library.Theme.Text,
-        Font = Enum.Font.GothamBold,
-        TextSize = 13,
-        TextXAlignment = Enum.TextXAlignment.Left,
-        TextTruncate = Enum.TextTruncate.AtEnd,
-        Parent = Header
-    })
-
-    -- Search Box in Header
-    local SearchWrap = Create("Frame", {
-        AnchorPoint = Vector2.new(1, 0.5),
-        Position = UDim2.new(1, -68, 0.5, 0),
-        Size = UDim2.new(0, 130, 0, 26),
-        BackgroundColor3 = Library.Theme.BgElement,
-        Parent = Header
-    }, {Create("UICorner", {CornerRadius = UDim.new(0, 6)})})
-    local SearchStroke = Create("UIStroke", {Color = Library.Theme.Border, Thickness = 1, Parent = SearchWrap})
-
-    local SearchBox = Create("TextBox", {
-        Position = UDim2.new(0, 8, 0, 0),
-        Size = UDim2.new(1, -14, 1, 0),
-        BackgroundTransparency = 1,
-        PlaceholderText = "🔍 Search...",
-        PlaceholderColor3 = Library.Theme.TextMuted,
-        Text = "",
-        TextColor3 = Library.Theme.Text,
-        Font = Enum.Font.Gotham,
-        TextSize = 11,
-        TextXAlignment = Enum.TextXAlignment.Left,
-        ClearTextOnFocus = false,
-        Parent = SearchWrap
-    })
-    TrackConn(SearchBox.Focused:Connect(function()
-        Tween(SearchStroke, 0.2, {Color = Library.Theme.Accent})
     end))
-    TrackConn(SearchBox.FocusLost:Connect(function()
-        Tween(SearchStroke, 0.2, {Color = Library.Theme.Border})
+    AddConn(header.InputEnded:Connect(function(inp)
+        if inp.UserInputType == Enum.UserInputType.MouseButton1 then winDrag = false end
     end))
 
-    -- Minimize & Close Buttons
-    local MinBtn = Create("TextButton", {
-        AnchorPoint = Vector2.new(1, 0.5),
-        Position = UDim2.new(1, -38, 0.5, 0),
-        Size = UDim2.new(0, 24, 0, 24),
-        BackgroundColor3 = Library.Theme.BgElement,
-        Text = "—",
-        TextColor3 = Library.Theme.TextMuted,
-        Font = Enum.Font.GothamBold,
-        TextSize = 11,
-        AutoButtonColor = false,
-        Parent = Header
-    }, {
-        Create("UICorner", {CornerRadius = UDim.new(0, 5)}),
-        Create("UIStroke", {Color = Library.Theme.Border, Thickness = 1})
-    })
-
-    local CloseBtn = Create("TextButton", {
-        AnchorPoint = Vector2.new(1, 0.5),
-        Position = UDim2.new(1, -10, 0.5, 0),
-        Size = UDim2.new(0, 24, 0, 24),
-        BackgroundColor3 = Library.Theme.BgElement,
-        Text = "✕",
-        TextColor3 = Library.Theme.TextMuted,
-        Font = Enum.Font.GothamBold,
-        TextSize = 11,
-        AutoButtonColor = false,
-        Parent = Header
-    }, {
-        Create("UICorner", {CornerRadius = UDim.new(0, 5)}),
-        Create("UIStroke", {Color = Library.Theme.Border, Thickness = 1})
-    })
-
-    TrackConn(CloseBtn.MouseEnter:Connect(function()
-        Tween(CloseBtn, 0.15, {BackgroundColor3 = Library.Theme.Error, TextColor3 = Color3.new(1, 1, 1)})
+    -- Minimize
+    local minimized = false
+    AddConn(minBtn.MouseButton1Click:Connect(function()
+        PlaySound("click")
+        minimized = not minimized
+        Tw(win, 0.3, {Size = UDim2.new(0, w, 0, minimized and 46 or h)}, Enum.EasingStyle.Back)
     end))
-    TrackConn(CloseBtn.MouseLeave:Connect(function()
-        Tween(CloseBtn, 0.15, {BackgroundColor3 = Library.Theme.BgElement, TextColor3 = Library.Theme.TextMuted})
-    end))
-    TrackConn(CloseBtn.MouseButton1Click:Connect(function()
+
+    -- Close (Unload)
+    AddConn(closeBtn.MouseButton1Click:Connect(function()
         Library:Unload()
     end))
 
-    -- Toggle UI Visibility Function
-    local function ToggleWindowVisibility()
-        PlaySound("Click")
-        Library.Minimized = not Library.Minimized
-        uiKbEntry.Pulse()
-        if Library.Minimized then
-            Tween(WinScale, 0.2, {Scale = 0.94})
-            Tween(MainWin, 0.2, {BackgroundTransparency = 1})
-            task.delay(0.2, function()
-                if Library.Minimized and MainWin then MainWin.Visible = false end
-            end)
-        else
-            MainWin.Visible = true
-            WinScale.Scale = 0.94
-            Tween(WinScale, 0.24, {Scale = 1}, Enum.EasingStyle.Back)
-            Tween(MainWin, 0.2, {BackgroundTransparency = 0.04})
-        end
-    end
-
-    TrackConn(MinBtn.MouseButton1Click:Connect(ToggleWindowVisibility))
-    TrackConn(MobileBtn.MouseButton1Click:Connect(function()
-        if not wasMobileDragged() then
-            Tween(mobScale, 0.1, {Scale = 0.9})
-            task.delay(0.1, function() Tween(mobScale, 0.2, {Scale = 1}, Enum.EasingStyle.Back) end)
-            ToggleWindowVisibility()
-        end
-    end))
-
-    TrackConn(UserInputService.InputBegan:Connect(function(inp, gpe)
-        if gpe then return end
-        if inp.KeyCode == Library.ToggleKey or inp.UserInputType == Library.ToggleKey then
-            ToggleWindowVisibility()
-        end
-    end))
-
-    -- ========== NAVIGATION & CONTENT CONTAINERS ==========
-    local NavContainer = Create("Frame", {
-        BackgroundColor3 = Library.Theme.BgSecondary,
-        BorderSizePixel = 0,
-        Parent = MainWin
+    -- Sidebar
+    local sidebar = New("Frame", {
+        Size = UDim2.new(0, 110, 1, -46),
+        Position = UDim2.new(0, 0, 0, 46),
+        BackgroundColor3 = C.SecBG,
+        ZIndex = 51,
+        Parent = win,
     })
-
-    local NavDivider = Create("Frame", {
-        BackgroundColor3 = Library.Theme.Border,
-        BorderSizePixel = 0,
-        Parent = NavContainer
+    local sideLine = New("Frame", {
+        Size = UDim2.new(0, 1, 1, 0),
+        Position = UDim2.new(1, -1, 0, 0),
+        BackgroundColor3 = C.Border,
+        Parent = sidebar,
     })
-
-    local TabScroll = Create("ScrollingFrame", {
-        Size = UDim2.new(1, 0, 1, 0),
+    local sideScroll = New("ScrollingFrame", {
+        Size = UDim2.new(1, 0, 1, -8),
+        Position = UDim2.new(0, 0, 0, 8),
         BackgroundTransparency = 1,
-        BorderSizePixel = 0,
-        ScrollBarThickness = 2,
-        CanvasSize = UDim2.new(0, 0, 0, 0),
-        Parent = NavContainer
+        ScrollBarThickness = 0,
+        ZIndex = 52,
+        Parent = sidebar,
     })
-    BindAccent(TabScroll, "ScrollBarImageColor3")
-
-    local TabListLayout = Create("UIListLayout", {
-        Padding = UDim.new(0, 5),
+    local sideLayout = New("UIListLayout", {
         SortOrder = Enum.SortOrder.LayoutOrder,
-        Parent = TabScroll
-    })
-    Create("UIPadding", {
-        PaddingTop = UDim.new(0, 6),
-        PaddingBottom = UDim.new(0, 6),
-        PaddingLeft = UDim.new(0, 8),
-        PaddingRight = UDim.new(0, 8),
-        Parent = TabScroll
+        Padding = UDim.new(0, 3),
+        Parent = sideScroll,
     })
 
-    -- Sliding Active Pill Indicator
-    local ActivePill = Create("Frame", {
-        Size = UDim2.new(0, 3, 0, 22),
-        Position = UDim2.new(0, 3, 0, 10),
-        ZIndex = 5,
-        Parent = NavContainer
-    }, {Create("UICorner", {CornerRadius = UDim.new(1, 0)})})
-    BindAccent(ActivePill, "BackgroundColor3")
+    -- Sliding Pill
+    local pill = New("Frame", {
+        Size = UDim2.new(0, 3, 0, 30),
+        Position = UDim2.new(0, 6, 0, 8),
+        BackgroundColor3 = Library.accent,
+        ZIndex = 53,
+        Parent = sidebar,
+    })
+    New("UICorner", {CornerRadius = UDim.new(0, 3), Parent = pill})
+    table.insert(Library.elements, {accentBg = pill})
 
-    local PagesHolder = Create("Frame", {
+    -- Content Area
+    local contentArea = New("Frame", {
+        Size = UDim2.new(1, -110, 1, -46),
+        Position = UDim2.new(0, 110, 0, 46),
         BackgroundTransparency = 1,
-        ClipsDescendants = true,
-        Parent = MainWin
+        ZIndex = 51,
+        Parent = win,
     })
 
-    -- Bottom-Right Manual Resize Handle
-    local ResizeBtn = Create("TextButton", {
-        AnchorPoint = Vector2.new(1, 1),
-        Position = UDim2.new(1, -2, 1, -2),
+    -- Resize Handle
+    local resizing = false
+    local resizeHandle = New("TextButton", {
         Size = UDim2.new(0, 16, 0, 16),
+        Position = UDim2.new(1, -16, 1, -16),
         BackgroundTransparency = 1,
-        Text = "◢",
-        TextColor3 = Library.Theme.TextMuted,
-        TextSize = 11,
-        ZIndex = 20,
-        Parent = MainWin
+        Text = "⋱",
+        TextColor3 = C.Muted,
+        TextSize = 12,
+        ZIndex = 55,
+        Parent = win,
     })
-
-    local Tabs = {}
-    local AllSearchItems = {}
-    local ActiveTab = nil
-    local IsCompactMode = initW < 470
-
-    local function UpdatePillPosition(instant)
-        if not ActiveTab or not ActiveTab.Button then return end
-        local btn = ActiveTab.Button
-        if IsCompactMode then
-            local relX = btn.AbsolutePosition.X - NavContainer.AbsolutePosition.X
-            local targetPos = UDim2.new(0, relX + 6, 1, -3)
-            local targetSize = UDim2.new(0, math.max(20, btn.AbsoluteSize.X - 12), 0, 3)
-            if instant then
-                ActivePill.Position = targetPos
-                ActivePill.Size = targetSize
-            else
-                Tween(ActivePill, 0.28, {Position = targetPos, Size = targetSize}, Enum.EasingStyle.Quart)
-            end
-        else
-            local relY = btn.AbsolutePosition.Y - NavContainer.AbsolutePosition.Y
-            local targetPos = UDim2.new(0, 3, 0, relY + 5)
-            local targetSize = UDim2.new(0, 3, 0, math.max(16, btn.AbsoluteSize.Y - 10))
-            if instant then
-                ActivePill.Position = targetPos
-                ActivePill.Size = targetSize
-            else
-                Tween(ActivePill, 0.28, {Position = targetPos, Size = targetSize}, Enum.EasingStyle.Quart)
-            end
-        end
-    end
-
-    -- Automatic Layout Adjustment (Compact Top Tabs vs Desktop Left Sidebar)
-    local function ApplyAdaptiveLayout()
-        local w = MainWin.AbsoluteSize.X
-        IsCompactMode = (w < 470)
-
-        SearchWrap.Size = UDim2.new(0, w < 420 and 95 or 155, 0, 26)
-        TitleLbl.Size = UDim2.new(0, math.max(80, w - (w < 420 and 205 or 265)), 1, 0)
-
-        if IsCompactMode then
-            NavContainer.Position = UDim2.new(0, 0, 0, 42)
-            NavContainer.Size = UDim2.new(1, 0, 0, 38)
-            NavDivider.Position = UDim2.new(0, 0, 1, -1)
-            NavDivider.Size = UDim2.new(1, 0, 0, 1)
-            TabListLayout.FillDirection = Enum.FillDirection.Horizontal
-            PagesHolder.Position = UDim2.new(0, 0, 0, 80)
-            PagesHolder.Size = UDim2.new(1, 0, 1, -80)
-            for _, t in ipairs(Tabs) do
-                t.Button.Size = UDim2.new(0, 0, 1, 0)
-                t.Button.AutomaticSize = Enum.AutomaticSize.X
-            end
-            TabScroll.CanvasSize = UDim2.new(0, TabListLayout.AbsoluteContentSize.X + 20, 0, 0)
-        else
-            NavContainer.Position = UDim2.new(0, 0, 0, 42)
-            NavContainer.Size = UDim2.new(0, 150, 1, -42)
-            NavDivider.Position = UDim2.new(1, -1, 0, 0)
-            NavDivider.Size = UDim2.new(0, 1, 1, 0)
-            TabListLayout.FillDirection = Enum.FillDirection.Vertical
-            PagesHolder.Position = UDim2.new(0, 150, 0, 42)
-            PagesHolder.Size = UDim2.new(1, -150, 1, -42)
-            for _, t in ipairs(Tabs) do
-                t.Button.AutomaticSize = Enum.AutomaticSize.None
-                t.Button.Size = UDim2.new(1, 0, 0, 32)
-            end
-            TabScroll.CanvasSize = UDim2.new(0, 0, 0, TabListLayout.AbsoluteContentSize.Y + 16)
-        end
-        task.defer(function() UpdatePillPosition(true) end)
-    end
-
-    TrackConn(TabListLayout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(ApplyAdaptiveLayout))
-    TrackConn(MainWin:GetPropertyChangedSignal("AbsoluteSize"):Connect(ApplyAdaptiveLayout))
-
-    -- Manual Window Resizing Logic (Min 310x320, Max 950x720)
-    do
-        local resizing, rStart, startSize = false, nil, nil
-        TrackConn(ResizeBtn.InputBegan:Connect(function(inp)
-            if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
-                resizing = true
-                rStart = inp.Position
-                startSize = MainWin.Size
-                inp.Changed:Connect(function()
-                    if inp.UserInputState == Enum.UserInputState.End then resizing = false end
-                end)
-            end
-        end))
-        TrackConn(UserInputService.InputChanged:Connect(function(inp)
-            if resizing and (inp.UserInputType == Enum.UserInputType.MouseMovement or inp.UserInputType == Enum.UserInputType.Touch) then
-                local delta = inp.Position - rStart
-                local newW = math.clamp(startSize.X.Offset + delta.X, 310, 950)
-                local newH = math.clamp(startSize.Y.Offset + delta.Y, 320, 720)
-                MainWin.Size = UDim2.new(0, newW, 0, newH)
-            end
-        end))
-    end
-
-    -- Instant Search System (Dimming & Highlight)
-    TrackConn(SearchBox:GetPropertyChangedSignal("Text"):Connect(function()
-        local q = string.lower(SearchBox.Text:gsub("^%s+", ""):gsub("%s+$", ""))
-        for _, entry in ipairs(AllSearchItems) do
-            if entry.Frame and entry.Frame.Parent then
-                if q == "" then
-                    entry.Frame.Visible = true
-                    if entry.Stroke then Tween(entry.Stroke, 0.2, {Color = Library.Theme.Border}) end
-                else
-                    local matched = string.find(string.lower(entry.Name), q, 1, true) ~= nil
-                    entry.Frame.Visible = matched
-                    if matched and entry.Stroke then
-                        entry.Stroke.Color = Library.Theme.Accent
-                    end
+    AddConn(resizeHandle.InputBegan:Connect(function(inp)
+        if inp.UserInputType == Enum.UserInputType.MouseButton1 then
+            resizing = true
+            local sp = inp.Position; local sSize = win.Size
+            local mc
+            mc = UIS.InputChanged:Connect(function(mv)
+                if not resizing then mc:Disconnect() return end
+                if mv.UserInputType == Enum.UserInputType.MouseMovement then
+                    local d = mv.Position - sp
+                    local nw = math.clamp(sSize.X.Offset + d.X, 280, 900)
+                    local nh = math.clamp(sSize.Y.Offset + d.Y, 300, 700)
+                    win.Size = UDim2.new(0, nw, 0, nh)
                 end
-            end
-        end
-    end))
-
-    -- ========== BACKGROUND LOOP (FPS, PING & THROTTLED RGB) ==========
-    local frameCount = 0
-    local lastSec = os.clock()
-    local rgbHue = 0
-    local lastRgbStep = 0
-
-    TrackConn(RunService.RenderStepped:Connect(function(dt)
-        frameCount += 1
-        local now = os.clock()
-        if now - lastSec >= 1 then
-            local fps = math.floor(frameCount / (now - lastSec) + 0.5)
-            local ping = 0
-            pcall(function()
-                ping = math.floor(Stats.Network.ServerStatsItem["Data Ping"]:GetValue())
             end)
-            if Watermark.Visible then
-                PulseWM(fpsLabel, fpsScale, "FPS: " .. tostring(fps))
-                PulseWM(pingLabel, pingScale, "Ping: " .. tostring(ping) .. "ms")
-            end
-            frameCount = 0
-            lastSec = now
         end
+    end))
+    AddConn(resizeHandle.InputEnded:Connect(function(inp)
+        if inp.UserInputType == Enum.UserInputType.MouseButton1 then resizing = false end
+    end))
 
-        -- FPS Limiter / Background Throttling: Pause RGB updates when Minimized!
-        if Library.RGBMode and not Library.Minimized then
-            rgbHue = (rgbHue + dt * 0.18) % 1
-            if now - lastRgbStep >= 0.04 then
-                lastRgbStep = now
-                Library:SetAccent(Color3.fromHSV(rgbHue, 0.82, 0.96))
+    -- ======================== WINDOW OBJECT ========================
+    local Window = {sections = {}, activeSection = nil}
+
+    -- Search System
+    AddConn(searchInput:GetPropertyChangedSignal("Text"):Connect(function()
+        local q = searchInput.Text:lower()
+        for _, sec in ipairs(Window.sections) do
+            for _, el in ipairs(sec.elementFrames) do
+                local name = el:GetAttribute("ElName") or ""
+                if q == "" then
+                    Tw(el, 0.2, {BackgroundTransparency = el:GetAttribute("OrigBT") or 0})
+                    el.Visible = true
+                elseif name:lower():find(q, 1, true) then
+                    el.Visible = true
+                    Tw(el, 0.2, {BackgroundTransparency = el:GetAttribute("OrigBT") or 0})
+                else
+                    Tw(el, 0.2, {BackgroundTransparency = 0.85})
+                end
             end
         end
     end))
 
-    local WindowObj = {}
+    -- ======================== SECTION ========================
+    function Window:Section(secTitle)
+        local sec = {elementFrames = {}}
+        local idx = #Window.sections + 1
 
-    -- ==================== SECTION / TAB BUILDER ====================
-    function WindowObj:Section(secName)
-        local tabData = {}
-        local tabBtn = Create("TextButton", {
-            Size = UDim2.new(1, 0, 0, 32),
-            BackgroundColor3 = Library.Theme.BgElement,
+        -- Tab Button
+        local tabBtn = New("TextButton", {
+            Size = UDim2.new(1, -12, 0, 32),
             BackgroundTransparency = 1,
-            Text = tostring(secName or "Section"),
-            TextColor3 = Library.Theme.TextMuted,
-            Font = Enum.Font.GothamSemibold,
+            Text = "  " .. secTitle,
+            TextColor3 = idx == 1 and C.Text or C.Muted,
             TextSize = 12,
-            AutoButtonColor = false,
-            Parent = TabScroll
-        }, {
-            Create("UICorner", {CornerRadius = UDim.new(0, 6)}),
-            Create("UIPadding", {PaddingLeft = UDim.new(0, 12), PaddingRight = UDim.new(0, 12)})
+            Font = Enum.Font.GothamMedium,
+            TextXAlignment = Enum.TextXAlignment.Left,
+            ZIndex = 53,
+            Parent = sideScroll,
         })
+        New("UICorner", {CornerRadius = UDim.new(0, 5), Parent = tabBtn})
 
-        local Page = Create("ScrollingFrame", {
-            Size = UDim2.new(1, 0, 1, 0),
+        -- Content Frame
+        local content = New("ScrollingFrame", {
+            Size = UDim2.new(1, -12, 1, -12),
+            Position = UDim2.new(0, 6, 0, 6),
             BackgroundTransparency = 1,
-            BorderSizePixel = 0,
             ScrollBarThickness = 3,
-            Visible = false,
-            CanvasSize = UDim2.new(0, 0, 0, 0),
-            Parent = PagesHolder
+            ScrollBarImageColor3 = C.Border,
+            Visible = (idx == 1),
+            ZIndex = 52,
+            Parent = contentArea,
         })
-        BindAccent(Page, "ScrollBarImageColor3")
-
-        local PageLayout = Create("UIListLayout", {
-            Padding = UDim.new(0, 7),
+        local cLayout = New("UIListLayout", {
             SortOrder = Enum.SortOrder.LayoutOrder,
-            Parent = Page
+            Padding = UDim.new(0, 6),
+            Parent = content,
         })
-        Create("UIPadding", {
-            PaddingTop = UDim.new(0, 10),
-            PaddingBottom = UDim.new(0, 14),
-            PaddingLeft = UDim.new(0, 10),
-            PaddingRight = UDim.new(0, 12),
-            Parent = Page
-        })
-
-        TrackConn(PageLayout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
-            Page.CanvasSize = UDim2.new(0, 0, 0, PageLayout.AbsoluteContentSize.Y + 28)
+        AddConn(cLayout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
+            content.CanvasSize = UDim2.new(0, 0, 0, cLayout.AbsoluteContentSize.Y + 12)
         end))
 
-        tabData.Button = tabBtn
-        tabData.Page = Page
-        table.insert(Tabs, tabData)
-
-        local function ActivateThisTab()
-            PlaySound("Click")
-            for _, t in ipairs(Tabs) do
-                t.Page.Visible = false
-                Tween(t.Button, 0.2, {BackgroundTransparency = 1, TextColor3 = Library.Theme.TextMuted})
+        -- Tab Click
+        AddConn(tabBtn.MouseButton1Click:Connect(function()
+            PlaySound("click")
+            for i, s in ipairs(Window.sections) do
+                s.content.Visible = false
+                s.tabBtn.TextColor3 = C.Muted
+                s.tabBtn.BackgroundTransparency = 1
             end
-            ActiveTab = tabData
-            Page.Visible = true
-            Tween(tabBtn, 0.2, {BackgroundTransparency = 0, TextColor3 = Library.Theme.Text})
-            UpdatePillPosition(false)
-        end
-
-        TrackConn(tabBtn.MouseButton1Click:Connect(ActivateThisTab))
-        TrackConn(tabBtn.MouseEnter:Connect(function()
-            if ActiveTab ~= tabData then
-                PlaySound("Hover")
-                Tween(tabBtn, 0.15, {TextColor3 = Library.Theme.Text})
-            end
-        end))
-        TrackConn(tabBtn.MouseLeave:Connect(function()
-            if ActiveTab ~= tabData then
-                Tween(tabBtn, 0.15, {TextColor3 = Library.Theme.TextMuted})
-            end
+            content.Visible = true
+            tabBtn.TextColor3 = C.Text
+            tabBtn.BackgroundTransparency = 0.6
+            tabBtn.BackgroundColor3 = C.ElBG
+            Tw(pill, 0.3, {Position = UDim2.new(0, 6, 0, tabBtn.AbsolutePosition.Y - sidebar.AbsolutePosition.Y + 2)}, Enum.EasingStyle.Quart)
         end))
 
-        if #Tabs == 1 then
-            ActiveTab = tabData
-            Page.Visible = true
-            tabBtn.BackgroundTransparency = 0
-            tabBtn.TextColor3 = Library.Theme.Text
-        end
-        ApplyAdaptiveLayout()
-
-        local SectionAPI = {}
-
-        local function RegisterSearch(frame, stroke, text)
-            table.insert(AllSearchItems, {Frame = frame, Stroke = stroke, Name = tostring(text)})
+        if idx == 1 then
+            tabBtn.BackgroundTransparency = 0.6
+            tabBtn.BackgroundColor3 = C.ElBG
         end
 
-        -- 1. SUBSECTION
-        function SectionAPI:Subsection(subTitle)
-            local lbl = Create("TextLabel", {
-                Size = UDim2.new(1, 0, 0, 20),
-                BackgroundTransparency = 1,
-                Text = string.upper(tostring(subTitle or "")),
-                Font = Enum.Font.GothamBold,
-                TextSize = 11,
-                TextXAlignment = Enum.TextXAlignment.Left,
-                Parent = Page
+        table.insert(Window.sections, {tabBtn = tabBtn, content = content, elementFrames = sec.elementFrames})
+
+        -- ======================== ELEMENT HELPERS ========================
+        local function MakeElement(elName, h)
+            local frame = New("Frame", {
+                Size = UDim2.new(1, -4, 0, h or 38),
+                BackgroundColor3 = C.ElBG,
+                ZIndex = 53,
+                Parent = content,
             })
-            BindAccent(lbl, "TextColor3")
-            return lbl
-        end
+            frame:SetAttribute("ElName", elName)
+            frame:SetAttribute("OrigBT", 0)
+            New("UICorner", {CornerRadius = UDim.new(0, 6), Parent = frame})
+            local stroke = New("UIStroke", {Color = C.Border, Thickness = 1, Parent = frame})
+            table.insert(sec.elementFrames, frame)
 
-        -- 2. DIVIDER
-        function SectionAPI:Divider()
-            return Create("Frame", {
-                Size = UDim2.new(1, 0, 0, 1),
-                BackgroundColor3 = Library.Theme.Border,
-                BorderSizePixel = 0,
-                Parent = Page
-            })
-        end
-
-        -- 3. LABEL
-        function SectionAPI:Label(text)
-            local frame = Create("Frame", {
-                Size = UDim2.new(1, 0, 0, 28),
-                BackgroundColor3 = Library.Theme.BgElement,
-                Parent = Page
-            }, {Create("UICorner", {CornerRadius = UDim.new(0, 6)})})
-            local stroke = Create("UIStroke", {Color = Library.Theme.Border, Thickness = 1, Parent = frame})
-
-            local lbl = Create("TextLabel", {
-                Position = UDim2.new(0, 10, 0, 0),
-                Size = UDim2.new(1, -20, 1, 0),
-                BackgroundTransparency = 1,
-                Text = tostring(text or ""),
-                TextColor3 = Library.Theme.TextMuted,
-                Font = Enum.Font.GothamMedium,
-                TextSize = 12,
-                TextXAlignment = Enum.TextXAlignment.Left,
-                Parent = frame
-            })
-            RegisterSearch(frame, stroke, text)
-            return {Set = function(_, newTxt) lbl.Text = tostring(newTxt) end}
-        end
-
-        -- 4. PARAGRAPH
-        function SectionAPI:Paragraph(pTitle, pBody)
-            local frame = Create("Frame", {
-                Size = UDim2.new(1, 0, 0, 0),
-                AutomaticSize = Enum.AutomaticSize.Y,
-                BackgroundColor3 = Library.Theme.BgElement,
-                Parent = Page
-            }, {
-                Create("UICorner", {CornerRadius = UDim.new(0, 6)}),
-                Create("UIPadding", {
-                    PaddingTop = UDim.new(0, 8),
-                    PaddingBottom = UDim.new(0, 8),
-                    PaddingLeft = UDim.new(0, 10),
-                    PaddingRight = UDim.new(0, 10)
-                }),
-                Create("UIListLayout", {Padding = UDim.new(0, 3), SortOrder = Enum.SortOrder.LayoutOrder})
-            })
-            local stroke = Create("UIStroke", {Color = Library.Theme.Border, Thickness = 1, Parent = frame})
-
-            local tLbl = Create("TextLabel", {
-                Size = UDim2.new(1, 0, 0, 16),
-                BackgroundTransparency = 1,
-                Text = tostring(pTitle or ""),
-                TextColor3 = Library.Theme.Text,
-                Font = Enum.Font.GothamBold,
-                TextSize = 12,
-                TextXAlignment = Enum.TextXAlignment.Left,
-                LayoutOrder = 1,
-                Parent = frame
-            })
-
-            local bLbl = Create("TextLabel", {
-                Size = UDim2.new(1, 0, 0, 0),
-                AutomaticSize = Enum.AutomaticSize.Y,
-                BackgroundTransparency = 1,
-                Text = tostring(pBody or ""),
-                TextColor3 = Library.Theme.TextMuted,
-                Font = Enum.Font.Gotham,
-                TextSize = 11,
-                TextWrapped = true,
-                TextXAlignment = Enum.TextXAlignment.Left,
-                LayoutOrder = 2,
-                Parent = frame
-            })
-            RegisterSearch(frame, stroke, tostring(pTitle) .. " " .. tostring(pBody))
-            return {
-                Set = function(_, nt, nb)
-                    if nt then tLbl.Text = tostring(nt) end
-                    if nb then bLbl.Text = tostring(nb) end
-                end
-            }
-        end
-
-        -- 5. BUTTON (Supports Clipboard Integration & SafeCall)
-        function SectionAPI:Button(text, optsOrCb, maybeCb)
-            local opts = type(optsOrCb) == "table" and optsOrCb or {}
-            local callback = type(optsOrCb) == "function" and optsOrCb or maybeCb
-
-            local btn = Create("TextButton", {
-                Size = UDim2.new(1, 0, 0, 34),
-                BackgroundColor3 = Library.Theme.BgElement,
-                Text = "",
-                AutoButtonColor = false,
-                Parent = Page
-            }, {Create("UICorner", {CornerRadius = UDim.new(0, 6)})})
-            local stroke = Create("UIStroke", {Color = Library.Theme.Border, Thickness = 1, Parent = btn})
-            local bScale = Create("UIScale", {Scale = 1, Parent = btn})
-
-            local lblWrap = Create("Frame", {
-                Position = UDim2.new(0, 10, 0, 0),
-                Size = UDim2.new(1, -38, 1, 0),
-                BackgroundTransparency = 1,
-                Parent = btn
-            })
-            local pad = Create("UIPadding", {Parent = lblWrap})
-
-            Create("TextLabel", {
-                Size = UDim2.new(1, 0, 1, 0),
-                BackgroundTransparency = 1,
-                Text = tostring(text or "Button"),
-                TextColor3 = Library.Theme.Text,
-                Font = Enum.Font.GothamMedium,
-                TextSize = 12,
-                TextXAlignment = Enum.TextXAlignment.Left,
-                TextTruncate = Enum.TextTruncate.AtEnd,
-                Parent = lblWrap
-            })
-
-            local arrow = Create("TextLabel", {
-                AnchorPoint = Vector2.new(1, 0.5),
-                Position = UDim2.new(1, -10, 0.5, 0),
-                Size = UDim2.new(0, 18, 0, 18),
-                BackgroundTransparency = 1,
-                Text = opts.Clipboard and "📋" or "›",
-                TextColor3 = Library.Theme.TextMuted,
-                Font = Enum.Font.GothamBold,
-                TextSize = opts.Clipboard and 12 or 16,
-                Parent = btn
-            })
-
-            AttachHoverFX(btn, stroke, pad, opts.Tooltip, SetTooltip)
-            RegisterSearch(btn, stroke, text)
-
-            TrackConn(btn.MouseButton1Click:Connect(function()
-                PlaySound("Click")
-                Tween(bScale, 0.08, {Scale = 0.97})
-                task.delay(0.08, function() Tween(bScale, 0.2, {Scale = 1}, Enum.EasingStyle.Back) end)
-                if opts.Clipboard then
-                    Library:SetClipboard(opts.Clipboard)
-                    arrow.Text = "✓"
-                    arrow.TextColor3 = Library.Theme.Success
-                    task.delay(1.5, function()
-                        if arrow and arrow.Parent then
-                            arrow.Text = "📋"
-                            arrow.TextColor3 = Library.Theme.TextMuted
-                        end
-                    end)
-                end
-                SafeCall(btn, stroke, callback)
+            -- Hover Glow
+            AddConn(frame.MouseEnter:Connect(function()
+                Tw(stroke, 0.2, {Color = Library.accent})
+                Tw(frame, 0.15, {BackgroundColor3 = C.ElHover})
+            end))
+            AddConn(frame.MouseLeave:Connect(function()
+                Tw(stroke, 0.25, {Color = C.Border})
+                Tw(frame, 0.2, {BackgroundColor3 = C.ElBG})
             end))
 
-            return btn
+            return frame, stroke
         end
 
-        -- 6. TOGGLE (With Subtle Knob Bounce)
-        function SectionAPI:Toggle(text, opts, callback)
-            opts = opts or {}
-            local flag = opts.flag or text
-            local state = (opts.Default == true)
-            Library.flags[flag] = state
-
-            local frame = Create("TextButton", {
-                Size = UDim2.new(1, 0, 0, 34),
-                BackgroundColor3 = Library.Theme.BgElement,
-                Text = "",
-                AutoButtonColor = false,
-                Parent = Page
-            }, {Create("UICorner", {CornerRadius = UDim.new(0, 6)})})
-            local stroke = Create("UIStroke", {Color = Library.Theme.Border, Thickness = 1, Parent = frame})
-
-            local lblWrap = Create("Frame", {
+        local function MakeLabel(frame, text, xOff)
+            return New("TextLabel", {
+                Size = UDim2.new(1, -(xOff or 60), 1, 0),
                 Position = UDim2.new(0, 10, 0, 0),
-                Size = UDim2.new(1, -60, 1, 0),
                 BackgroundTransparency = 1,
-                Parent = frame
-            })
-            local pad = Create("UIPadding", {Parent = lblWrap})
-
-            Create("TextLabel", {
-                Size = UDim2.new(1, 0, 1, 0),
-                BackgroundTransparency = 1,
-                Text = tostring(text or "Toggle"),
-                TextColor3 = Library.Theme.Text,
-                Font = Enum.Font.GothamMedium,
+                Text = text,
+                TextColor3 = C.Text,
                 TextSize = 12,
+                Font = Enum.Font.GothamMedium,
                 TextXAlignment = Enum.TextXAlignment.Left,
-                TextTruncate = Enum.TextTruncate.AtEnd,
-                Parent = lblWrap
+                ZIndex = 54,
+                Parent = frame,
             })
+        end
 
-            local switchBg = Create("Frame", {
-                AnchorPoint = Vector2.new(1, 0.5),
-                Position = UDim2.new(1, -10, 0.5, 0),
-                Size = UDim2.new(0, 36, 0, 18),
-                BackgroundColor3 = state and Library.Theme.Accent or Library.Theme.BgSecondary,
-                Parent = frame
-            }, {
-                Create("UICorner", {CornerRadius = UDim.new(1, 0)}),
-                Create("UIStroke", {Color = Library.Theme.Border, Thickness = 1})
+        -- ======================== TOGGLE ========================
+        function sec:Toggle(name, opts, cb)
+            opts = opts or {}
+            local flag = opts.flag
+            local def = opts.Default or false
+            if flag then Library.flags[flag] = def end
+
+            local frame, stroke = MakeElement(name, 38)
+            MakeLabel(frame, name)
+
+            local switchBg = New("Frame", {
+                Size = UDim2.new(0, 36, 0, 19),
+                Position = UDim2.new(1, -46, 0.5, -9),
+                BackgroundColor3 = def and Library.accent or C.SecBG,
+                ZIndex = 54,
+                Parent = frame,
             })
+            New("UICorner", {CornerRadius = UDim.new(1, 0), Parent = switchBg})
+            New("UIStroke", {Color = def and Library.accent or C.Border, Thickness = 1, Parent = switchBg})
+            if def then table.insert(Library.elements, {accentBg = switchBg}) end
 
-            local knob = Create("Frame", {
-                AnchorPoint = Vector2.new(0, 0.5),
-                Position = state and UDim2.new(0, 20, 0.5, 0) or UDim2.new(0, 3, 0.5, 0),
+            local knob = New("Frame", {
                 Size = UDim2.new(0, 13, 0, 13),
-                BackgroundColor3 = state and Color3.new(1, 1, 1) or Library.Theme.TextMuted,
-                Parent = switchBg
-            }, {Create("UICorner", {CornerRadius = UDim.new(1, 0)})})
+                Position = def and UDim2.new(0, 20, 0.5, -6) or UDim2.new(0, 3, 0.5, -6),
+                BackgroundColor3 = def and C.White or C.Muted,
+                ZIndex = 55,
+                Parent = switchBg,
+            })
+            New("UICorner", {CornerRadius = UDim.new(1, 0), Parent = knob})
 
-            local function SetState(newState, silent)
-                state = (newState == true)
-                Library.flags[flag] = state
-                Tween(switchBg, 0.22, {BackgroundColor3 = state and Library.Theme.Accent or Library.Theme.BgSecondary})
-                -- Subtle Knob Bounce via Back Easing
-                Tween(knob, 0.28, {
-                    Position = state and UDim2.new(0, 20, 0.5, 0) or UDim2.new(0, 3, 0.5, 0),
-                    BackgroundColor3 = state and Color3.new(1, 1, 1) or Library.Theme.TextMuted
-                }, Enum.EasingStyle.Back)
-                if not silent then
-                    SafeCall(frame, stroke, callback, state)
-                end
+            local state = def
+            local function SetState(s)
+                state = s
+                if flag then Library.flags[flag] = s end
+                Tw(knob, 0.28, {Position = s and UDim2.new(0, 20, 0.5, -6) or UDim2.new(0, 3, 0.5, -6)}, Enum.EasingStyle.Back)
+                Tw(switchBg, 0.2, {BackgroundColor3 = s and Library.accent or C.SecBG})
+                Tw(knob, 0.2, {BackgroundColor3 = s and C.White or C.Muted})
+                if cb then Safe(cb, s) end
             end
 
-            AttachHoverFX(frame, stroke, pad, opts.Tooltip, SetTooltip)
-            RegisterSearch(frame, stroke, text)
-
-            TrackConn(frame.MouseButton1Click:Connect(function()
-                PlaySound("Click")
-                SetState(not state, false)
+            AddConn(frame.InputBegan:Connect(function(inp)
+                if inp.UserInputType == Enum.UserInputType.MouseButton1 then
+                    PlaySound("click")
+                    SetState(not state)
+                end
             end))
 
-            Library.Items[flag] = {Set = function(v) SetState(v, false) end}
-            return {Set = function(_, v) SetState(v, false) end}
+            if def and cb then task.defer(cb, true) end
+            return {Set = SetState}
         end
 
-        -- 7. SLIDER (Smooth Fill Animation + Knob Scale on Drag)
-        function SectionAPI:Slider(text, opts, callback)
+        -- ======================== SLIDER ========================
+        function sec:Slider(name, opts, cb)
             opts = opts or {}
-            local flag = opts.flag or text
-            local minVal = tonumber(opts.Min) or 0
-            local maxVal = tonumber(opts.Max) or 100
-            local step = tonumber(opts.Step) or 1
-            local suffix = tostring(opts.Suffix or "")
-            local curVal = math.clamp(tonumber(opts.Default) or minVal, minVal, maxVal)
-            Library.flags[flag] = curVal
+            local flag = opts.flag
+            local min = opts.Min or 0
+            local max = opts.Max or 100
+            local def = opts.Default or min
+            local step = opts.Step or 1
+            local suffix = opts.Suffix or ""
+            if flag then Library.flags[flag] = def end
 
-            local frame = Create("Frame", {
-                Size = UDim2.new(1, 0, 0, 48),
-                BackgroundColor3 = Library.Theme.BgElement,
-                Parent = Page
-            }, {Create("UICorner", {CornerRadius = UDim.new(0, 6)})})
-            local stroke = Create("UIStroke", {Color = Library.Theme.Border, Thickness = 1, Parent = frame})
+            local frame, stroke = MakeElement(name, 52)
+            local label = MakeLabel(frame, name, 80)
 
-            local lblWrap = Create("Frame", {
-                Position = UDim2.new(0, 10, 0, 5),
-                Size = UDim2.new(1, -80, 0, 18),
+            local valLabel = New("TextLabel", {
+                Size = UDim2.new(0, 60, 0, 16),
+                Position = UDim2.new(1, -68, 0, 6),
                 BackgroundTransparency = 1,
-                Parent = frame
-            })
-            local pad = Create("UIPadding", {Parent = lblWrap})
-
-            Create("TextLabel", {
-                Size = UDim2.new(1, 0, 1, 0),
-                BackgroundTransparency = 1,
-                Text = tostring(text or "Slider"),
-                TextColor3 = Library.Theme.Text,
-                Font = Enum.Font.GothamMedium,
+                Text = def .. suffix,
+                TextColor3 = Library.accent,
                 TextSize = 12,
-                TextXAlignment = Enum.TextXAlignment.Left,
-                TextTruncate = Enum.TextTruncate.AtEnd,
-                Parent = lblWrap
-            })
-
-            local valLbl = Create("TextLabel", {
-                AnchorPoint = Vector2.new(1, 0),
-                Position = UDim2.new(1, -10, 0, 5),
-                Size = UDim2.new(0, 70, 0, 18),
-                BackgroundTransparency = 1,
-                Text = tostring(curVal) .. suffix,
                 Font = Enum.Font.GothamBold,
-                TextSize = 11,
                 TextXAlignment = Enum.TextXAlignment.Right,
-                Parent = frame
+                ZIndex = 54,
+                Parent = frame,
             })
-            BindAccent(valLbl, "TextColor3")
+            table.insert(Library.elements, {accentText = valLabel})
 
-            local track = Create("TextButton", {
-                Position = UDim2.new(0, 10, 0, 31),
+            local track = New("Frame", {
                 Size = UDim2.new(1, -20, 0, 6),
-                BackgroundColor3 = Library.Theme.BgSecondary,
-                Text = "",
-                AutoButtonColor = false,
-                Parent = frame
-            }, {Create("UICorner", {CornerRadius = UDim.new(1, 0)})})
+                Position = UDim2.new(0, 10, 1, -16),
+                BackgroundColor3 = C.SecBG,
+                ZIndex = 54,
+                Parent = frame,
+            })
+            New("UICorner", {CornerRadius = UDim.new(1, 0), Parent = track})
 
-            local initPct = (curVal - minVal) / math.max(0.0001, maxVal - minVal)
-            local fill = Create("Frame", {
-                Size = UDim2.new(initPct, 0, 1, 0),
-                BorderSizePixel = 0,
-                Parent = track
-            }, {Create("UICorner", {CornerRadius = UDim.new(1, 0)})})
-            BindAccent(fill, "BackgroundColor3")
+            local fill = New("Frame", {
+                Size = UDim2.new((def - min) / (max - min), 0, 1, 0),
+                BackgroundColor3 = Library.accent,
+                ZIndex = 55,
+                Parent = track,
+            })
+            New("UICorner", {CornerRadius = UDim.new(1, 0), Parent = fill})
+            table.insert(Library.elements, {accentBg = fill})
 
-            local knob = Create("Frame", {
-                AnchorPoint = Vector2.new(0.5, 0.5),
-                Position = UDim2.new(initPct, 0, 0.5, 0),
-                Size = UDim2.new(0, 12, 0, 12),
-                BackgroundColor3 = Color3.new(1, 1, 1),
-                Parent = track
-            }, {Create("UICorner", {CornerRadius = UDim.new(1, 0)})})
-            local knobStroke = Create("UIStroke", {Thickness = 2, Parent = knob})
-            BindAccent(knobStroke, "Color")
-            local knobScale = Create("UIScale", {Scale = 1, Parent = knob})
+            local knob = New("Frame", {
+                Size = UDim2.new(0, 14, 0, 14),
+                Position = UDim2.new((def - min) / (max - min), -7, 0.5, -7),
+                BackgroundColor3 = C.White,
+                ZIndex = 56,
+                Parent = track,
+            })
+            New("UICorner", {CornerRadius = UDim.new(1, 0), Parent = knob})
+            New("UIStroke", {Color = Library.accent, Thickness = 2, Parent = knob})
 
-            local decimals = 0
-            if math.floor(step) ~= step then
-                local s = tostring(step)
-                local dot = s:find("%.")
-                if dot then decimals = #s - dot end
+            local dragging = false
+            local function UpdateSlider(input)
+                local rel = math.clamp((input.Position.X - track.AbsolutePosition.X) / track.AbsoluteSize.X, 0, 1)
+                local raw = min + rel * (max - min)
+                local val = math.clamp(math.floor(raw / step + 0.5) * step, min, max)
+                if flag then Library.flags[flag] = val end
+                valLabel.Text = val .. suffix
+                local pct = (val - min) / (max - min)
+                Tw(fill, 0.08, {Size = UDim2.new(pct, 0, 1, 0)})
+                Tw(knob, 0.08, {Position = UDim2.new(pct, -7, 0.5, -7)})
+                if cb then Safe(cb, val) end
             end
 
-            local function SetValue(v, silent)
-                local snapped = minVal + math.floor(((v - minVal) / step) + 0.5) * step
-                if decimals > 0 then
-                    snapped = tonumber(string.format("%." .. decimals .. "f", snapped)) or snapped
+            AddConn(track.InputBegan:Connect(function(inp)
+                if inp.UserInputType == Enum.UserInputType.MouseButton1 then
+                    dragging = true
+                    Tw(knob, 0.15, {Size = UDim2.new(0, 18, 0, 18), Position = UDim2.new(knob.Position.X.Scale, -9, 0.5, -9)}, Enum.EasingStyle.Back)
+                    UpdateSlider(inp)
                 end
-                curVal = math.clamp(snapped, minVal, maxVal)
-                Library.flags[flag] = curVal
-                valLbl.Text = tostring(curVal) .. suffix
-                local pct = (curVal - minVal) / math.max(0.0001, maxVal - minVal)
-                Tween(fill, 0.1, {Size = UDim2.new(pct, 0, 1, 0)}, Enum.EasingStyle.Sine)
-                Tween(knob, 0.1, {Position = UDim2.new(pct, 0, 0.5, 0)}, Enum.EasingStyle.Sine)
-                if not silent then
-                    SafeCall(frame, stroke, callback, curVal)
-                end
-            end
-
-            local sliding = false
-            local function UpdateFromInput(x)
-                local pct = math.clamp((x - track.AbsolutePosition.X) / math.max(1, track.AbsoluteSize.X), 0, 1)
-                SetValue(minVal + (maxVal - minVal) * pct, false)
-            end
-
-            TrackConn(track.InputBegan:Connect(function(inp)
-                if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
-                    sliding = true
-                    PlaySound("Click")
-                    Tween(knobScale, 0.15, {Scale = 1.3}, Enum.EasingStyle.Back)
-                    UpdateFromInput(inp.Position.X)
-                    inp.Changed:Connect(function()
-                        if inp.UserInputState == Enum.UserInputState.End then
-                            sliding = false
-                            Tween(knobScale, 0.2, {Scale = 1})
-                        end
-                    end)
+            end))
+            AddConn(UIS.InputChanged:Connect(function(inp)
+                if dragging and inp.UserInputType == Enum.UserInputType.MouseMovement then UpdateSlider(inp) end
+            end))
+            AddConn(UIS.InputEnded:Connect(function(inp)
+                if inp.UserInputType == Enum.UserInputType.MouseButton1 and dragging then
+                    dragging = false
+                    Tw(knob, 0.2, {Size = UDim2.new(0, 14, 0, 14)}, Enum.EasingStyle.Back)
                 end
             end))
 
-            TrackConn(UserInputService.InputChanged:Connect(function(inp)
-                if sliding and (inp.UserInputType == Enum.UserInputType.MouseMovement or inp.UserInputType == Enum.UserInputType.Touch) then
-                    UpdateFromInput(inp.Position.X)
-                end
-            end))
-
-            AttachHoverFX(frame, stroke, pad, opts.Tooltip, SetTooltip)
-            RegisterSearch(frame, stroke, text)
-            Library.Items[flag] = {Set = function(v) SetValue(tonumber(v) or minVal, false) end}
-            return {Set = function(_, v) SetValue(v, false) end}
+            return {Set = function(v) UpdateSlider({Position = Vector2.new(track.AbsolutePosition.X + ((v-min)/(max-min)) * track.AbsoluteSize.X, 0)}) end}
         end
 
-        -- 8. INPUT / TEXTBOX
-        function SectionAPI:Box(text, opts, callback)
+        -- ======================== BOX / TEXTBOX ========================
+        function sec:Box(name, opts, cb)
             opts = opts or {}
-            local flag = opts.flag or text
-            local boxType = string.lower(tostring(opts.Type or "string"))
-            local def = tostring(opts.Default or "")
-            Library.flags[flag] = def
+            local flag = opts.flag
+            local def = opts.Default or ""
+            local placeholder = opts.Placeholder or ""
+            if flag then Library.flags[flag] = def end
 
-            local frame = Create("Frame", {
-                Size = UDim2.new(1, 0, 0, 52),
-                BackgroundColor3 = Library.Theme.BgElement,
-                Parent = Page
-            }, {Create("UICorner", {CornerRadius = UDim.new(0, 6)})})
-            local stroke = Create("UIStroke", {Color = Library.Theme.Border, Thickness = 1, Parent = frame})
+            local frame, stroke = MakeElement(name, 56)
+            MakeLabel(frame, name, 10)
 
-            local lblWrap = Create("Frame", {
-                Position = UDim2.new(0, 10, 0, 4),
-                Size = UDim2.new(1, -20, 0, 18),
-                BackgroundTransparency = 1,
-                Parent = frame
-            })
-            local pad = Create("UIPadding", {Parent = lblWrap})
-
-            Create("TextLabel", {
-                Size = UDim2.new(1, 0, 1, 0),
-                BackgroundTransparency = 1,
-                Text = tostring(text or "Input"),
-                TextColor3 = Library.Theme.Text,
-                Font = Enum.Font.GothamMedium,
-                TextSize = 12,
-                TextXAlignment = Enum.TextXAlignment.Left,
-                Parent = lblWrap
-            })
-
-            local inputBg = Create("Frame", {
-                Position = UDim2.new(0, 10, 0, 25),
-                Size = UDim2.new(1, -20, 0, 21),
-                BackgroundColor3 = Library.Theme.BgSecondary,
-                Parent = frame
-            }, {Create("UICorner", {CornerRadius = UDim.new(0, 4)})})
-            local inStroke = Create("UIStroke", {Color = Library.Theme.Border, Thickness = 1, Parent = inputBg})
-
-            local tb = Create("TextBox", {
-                Position = UDim2.new(0, 7, 0, 0),
-                Size = UDim2.new(1, -14, 1, 0),
-                BackgroundTransparency = 1,
+            local box = New("TextBox", {
+                Size = UDim2.new(1, -20, 0, 26),
+                Position = UDim2.new(0, 10, 1, -32),
+                BackgroundColor3 = C.SecBG,
                 Text = def,
-                PlaceholderText = tostring(opts.Placeholder or "Enter value..."),
-                PlaceholderColor3 = Library.Theme.TextMuted,
-                TextColor3 = Library.Theme.Text,
+                PlaceholderText = placeholder,
+                PlaceholderColor3 = C.Muted,
+                TextColor3 = C.Text,
+                TextSize = 12,
                 Font = Enum.Font.Gotham,
-                TextSize = 11,
                 TextXAlignment = Enum.TextXAlignment.Left,
                 ClearTextOnFocus = false,
-                Parent = inputBg
+                ZIndex = 55,
+                Parent = frame,
             })
+            New("UICorner", {CornerRadius = UDim.new(0, 5), Parent = box})
+            local boxStroke = New("UIStroke", {Color = C.Border, Thickness = 1, Parent = box})
 
-            TrackConn(tb.Focused:Connect(function()
-                Tween(inStroke, 0.2, {Color = Library.Theme.Accent})
+            AddConn(box.Focused:Connect(function() Tw(boxStroke, 0.2, {Color = Library.accent}) end))
+            AddConn(box.FocusLost:Connect(function()
+                Tw(boxStroke, 0.25, {Color = C.Border})
+                if flag then Library.flags[flag] = box.Text end
+                if cb then Safe(cb, box.Text) end
             end))
 
-            local function SetBoxVal(val, silent)
-                if boxType == "number" and val ~= "" and tonumber(val) == nil then
-                    ErrorShake(frame, stroke)
-                    tb.Text = tostring(Library.flags[flag] or "")
-                    return
-                end
-                local out = boxType == "number" and (tonumber(val) or 0) or tostring(val)
-                tb.Text = tostring(out)
-                Library.flags[flag] = out
-                if not silent then
-                    SafeCall(frame, stroke, callback, out)
-                end
-            end
-
-            TrackConn(tb.FocusLost:Connect(function()
-                Tween(inStroke, 0.2, {Color = Library.Theme.Border})
-                PlaySound("Click")
-                SetBoxVal(tb.Text, false)
-            end))
-
-            AttachHoverFX(frame, stroke, pad, opts.Tooltip, SetTooltip)
-            RegisterSearch(frame, stroke, text)
-            Library.Items[flag] = {Set = function(v) SetBoxVal(v, false) end}
-            return {Set = function(_, v) SetBoxVal(v, false) end}
+            return {Set = function(t) box.Text = t; if flag then Library.flags[flag] = t end end}
         end
-        SectionAPI.Textbox = SectionAPI.Box
-        SectionAPI.Input = SectionAPI.Box
 
-        -- 9. DROPDOWN (Supports Single & Multi "Type = Toggle" + Smooth Expand/Collapse)
-        function SectionAPI:Dropdown(text, opts, callback)
+        -- ======================== BUTTON ========================
+        function sec:Button(name, cb)
+            local frame, stroke = MakeElement(name, 36)
+            local label = MakeLabel(frame, name, 30)
+            New("TextLabel", {
+                Size = UDim2.new(0, 20, 1, 0),
+                Position = UDim2.new(1, -28, 0, 0),
+                BackgroundTransparency = 1,
+                Text = "→",
+                TextColor3 = C.Muted,
+                TextSize = 14,
+                Font = Enum.Font.GothamBold,
+                ZIndex = 54,
+                Parent = frame,
+            })
+
+            AddConn(frame.InputBegan:Connect(function(inp)
+                if inp.UserInputType == Enum.UserInputType.MouseButton1 then
+                    PlaySound("click")
+                    Tw(frame, 0.08, {Size = UDim2.new(1, -8, 0, 34)})
+                    task.delay(0.1, function() Tw(frame, 0.15, {Size = UDim2.new(1, -4, 0, 38)}, Enum.EasingStyle.Back) end)
+                    if cb then Safe(cb) end
+                end
+            end))
+        end
+
+        -- ======================== COLORPICKER ========================
+        function sec:ColorPicker(name, opts, cb)
             opts = opts or {}
-            local flag = opts.flag or text
-            local isMulti = string.lower(tostring(opts.Type or "")) == "toggle" or opts.Multi == true
-            local list = opts.list or opts.Options or {}
-            local maxVis = tonumber(opts.MaxVisible) or 4
-            local isOpen = false
+            local flag = opts.flag
+            local def = opts.Default or Color3.fromRGB(255, 0, 85)
+            local defOpacity = opts.Opacity or 1
+            if flag then Library.flags[flag] = def end
 
-            local selectedSingle = tostring(opts.Default or list[1] or "None")
-            local selectedMulti = {}
-            if isMulti then
-                if type(opts.Default) == "table" then
-                    for _, item in ipairs(opts.Default) do selectedMulti[tostring(item)] = true end
-                end
-                local initList = {}
-                for _, v in ipairs(list) do
-                    if selectedMulti[tostring(v)] then table.insert(initList, tostring(v)) end
-                end
-                Library.flags[flag] = initList
-            else
-                Library.flags[flag] = selectedSingle
+            local frame, stroke = MakeElement(name, 38)
+            MakeLabel(frame, name, 50)
+
+            local preview = New("Frame", {
+                Size = UDim2.new(0, 28, 0, 22),
+                Position = UDim2.new(1, -38, 0.5, -11),
+                BackgroundColor3 = def,
+                BackgroundTransparency = 1 - defOpacity,
+                ZIndex = 55,
+                Parent = frame,
+            })
+            New("UICorner", {CornerRadius = UDim.new(0, 4), Parent = preview})
+            New("UIStroke", {Color = C.Border, Thickness = 1, Parent = preview})
+
+            local currentColor = def
+            local currentOpacity = defOpacity
+
+            -- Popup
+            local popup = New("Frame", {
+                Size = UDim2.new(0, 200, 0, 0),
+                Position = UDim2.new(1, -210, 1, 4),
+                BackgroundColor3 = C.SecBG,
+                ClipsDescendants = true,
+                Visible = false,
+                ZIndex = 60,
+                Parent = frame,
+            })
+            New("UICorner", {CornerRadius = UDim.new(0, 8), Parent = popup})
+            New("UIStroke", {Color = C.Border, Thickness = 1, Parent = popup})
+            local popLayout = New("UIListLayout", {SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 6), Parent = popup})
+            New("UIPadding", {PaddingTop = UDim.new(0, 8), PaddingBottom = UDim.new(0, 8), PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 8), Parent = popup})
+
+            -- R, G, B Sliders
+            local function MakeColorSlider(labelText, initVal, onChange)
+                local row = New("Frame", {Size = UDim2.new(1, 0, 0, 22), BackgroundTransparency = 1, ZIndex = 61, Parent = popup})
+                New("TextLabel", {Size = UDim2.new(0, 16, 1, 0), BackgroundTransparency = 1, Text = labelText, TextColor3 = C.Muted, TextSize = 11, Font = Enum.Font.GothamBold, ZIndex = 62, Parent = row})
+                local valL = New("TextLabel", {Size = UDim2.new(0, 28, 1, 0), Position = UDim2.new(1, -28, 0, 0), BackgroundTransparency = 1, Text = tostring(initVal), TextColor3 = C.Text, TextSize = 11, Font = Enum.Font.Gotham, TextXAlignment = Enum.TextXAlignment.Right, ZIndex = 62, Parent = row})
+                local tr = New("Frame", {Size = UDim2.new(1, -50, 0, 6), Position = UDim2.new(0, 20, 0.5, -3), BackgroundColor3 = C.ElBG, ZIndex = 62, Parent = row})
+                New("UICorner", {CornerRadius = UDim.new(1, 0), Parent = tr})
+                local fl = New("Frame", {Size = UDim2.new(initVal / 255, 0, 1, 0), BackgroundColor3 = Library.accent, ZIndex = 63, Parent = tr})
+                New("UICorner", {CornerRadius = UDim.new(1, 0), Parent = fl})
+
+                local drag = false
+                AddConn(tr.InputBegan:Connect(function(inp)
+                    if inp.UserInputType == Enum.UserInputType.MouseButton1 then drag = true; local v = math.clamp(math.floor((inp.Position.X - tr.AbsolutePosition.X) / tr.AbsoluteSize.X * 255), 0, 255); valL.Text = v; fl.Size = UDim2.new(v/255, 0, 1, 0); onChange(v) end
+                end))
+                AddConn(UIS.InputChanged:Connect(function(inp)
+                    if drag and inp.UserInputType == Enum.UserInputType.MouseMovement then local v = math.clamp(math.floor((inp.Position.X - tr.AbsolutePosition.X) / tr.AbsoluteSize.X * 255), 0, 255); valL.Text = v; fl.Size = UDim2.new(v/255, 0, 1, 0); onChange(v) end
+                end))
+                AddConn(UIS.InputEnded:Connect(function(inp) if inp.UserInputType == Enum.UserInputType.MouseButton1 then drag = false end end))
             end
 
-            local frame = Create("Frame", {
-                Size = UDim2.new(1, 0, 0, 36),
-                BackgroundColor3 = Library.Theme.BgElement,
-                ClipsDescendants = true,
-                Parent = Page
-            }, {Create("UICorner", {CornerRadius = UDim.new(0, 6)})})
-            local stroke = Create("UIStroke", {Color = Library.Theme.Border, Thickness = 1, Parent = frame})
+            local r, g, b = math.floor(def.R * 255), math.floor(def.G * 255), math.floor(def.B * 255)
+            MakeColorSlider("R", r, function(v) r = v; currentColor = Color3.fromRGB(r, g, b); preview.BackgroundColor3 = currentColor; if flag then Library.flags[flag] = currentColor end; if cb then Safe(cb, currentColor, currentOpacity) end end)
+            MakeColorSlider("G", g, function(v) g = v; currentColor = Color3.fromRGB(r, g, b); preview.BackgroundColor3 = currentColor; if flag then Library.flags[flag] = currentColor end; if cb then Safe(cb, currentColor, currentOpacity) end end)
+            MakeColorSlider("B", b, function(v) b = v; currentColor = Color3.fromRGB(r, g, b); preview.BackgroundColor3 = currentColor; if flag then Library.flags[flag] = currentColor end; if cb then Safe(cb, currentColor, currentOpacity) end end)
 
-            local headBtn = Create("TextButton", {
-                Size = UDim2.new(1, 0, 0, 36),
-                BackgroundTransparency = 1,
-                Text = "",
-                AutoButtonColor = false,
-                Parent = frame
-            })
+            AddConn(popLayout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
+                popup.Size = UDim2.new(0, 200, 0, popLayout.AbsoluteContentSize.Y + 16)
+            end))
 
-            local lblWrap = Create("Frame", {
-                Position = UDim2.new(0, 10, 0, 0),
-                Size = UDim2.new(0.54, -10, 1, 0),
-                BackgroundTransparency = 1,
-                Parent = headBtn
-            })
-            local pad = Create("UIPadding", {Parent = lblWrap})
+            local open = false
+            AddConn(frame.InputBegan:Connect(function(inp)
+                if inp.UserInputType == Enum.UserInputType.MouseButton1 then
+                    PlaySound("click")
+                    open = not open
+                    popup.Visible = open
+                    if open then Tw(popup, 0.25, {Size = UDim2.new(0, 200, 0, popLayout.AbsoluteContentSize.Y + 16)}, Enum.EasingStyle.Back)
+                    else popup.Size = UDim2.new(0, 200, 0, 0) end
+                end
+            end))
 
-            Create("TextLabel", {
-                Size = UDim2.new(1, 0, 1, 0),
-                BackgroundTransparency = 1,
-                Text = tostring(text or "Dropdown"),
-                TextColor3 = Library.Theme.Text,
-                Font = Enum.Font.GothamMedium,
-                TextSize = 12,
-                TextXAlignment = Enum.TextXAlignment.Left,
-                TextTruncate = Enum.TextTruncate.AtEnd,
-                Parent = lblWrap
-            })
+            return {Set = function(c) currentColor = c; preview.BackgroundColor3 = c; if flag then Library.flags[flag] = c end end}
+        end
 
-            local selLabel = Create("TextLabel", {
-                AnchorPoint = Vector2.new(1, 0),
-                Position = UDim2.new(1, -24, 0, 0),
-                Size = UDim2.new(0.46, -16, 1, 0),
+        -- ======================== DROPDOWN ========================
+        function sec:Dropdown(name, opts, cb)
+            opts = opts or {}
+            local flag = opts.flag
+            local list = opts.list or {}
+            local def = opts.Default
+            local maxVis = opts.MaxVisible or 4
+            local multi = opts.Type == "Toggle"
+            if flag then Library.flags[flag] = multi and (def or {}) or (def or list[1] or "") end
+
+            local frame, stroke = MakeElement(name, 38)
+            MakeLabel(frame, name, 100)
+
+            local selectedText = multi and table.concat(def or {}, ", ") or (def or list[1] or "None")
+            local selLabel = New("TextLabel", {
+                Size = UDim2.new(0, 90, 1, 0),
+                Position = UDim2.new(1, -110, 0, 0),
                 BackgroundTransparency = 1,
-                Text = "",
-                Font = Enum.Font.GothamSemibold,
+                Text = selectedText,
+                TextColor3 = Library.accent,
                 TextSize = 11,
+                Font = Enum.Font.GothamBold,
                 TextXAlignment = Enum.TextXAlignment.Right,
                 TextTruncate = Enum.TextTruncate.AtEnd,
-                Parent = headBtn
+                ZIndex = 54,
+                Parent = frame,
             })
-            BindAccent(selLabel, "TextColor3")
+            table.insert(Library.elements, {accentText = selLabel})
 
-            local arrow = Create("TextLabel", {
-                AnchorPoint = Vector2.new(1, 0.5),
-                Position = UDim2.new(1, -8, 0.5, 0),
-                Size = UDim2.new(0, 14, 0, 14),
+            local arrow = New("TextLabel", {
+                Size = UDim2.new(0, 16, 1, 0),
+                Position = UDim2.new(1, -18, 0, 0),
                 BackgroundTransparency = 1,
-                Text = "▾",
-                TextColor3 = Library.Theme.TextMuted,
-                Font = Enum.Font.GothamBold,
-                TextSize = 13,
-                Parent = headBtn
+                Text = "▼",
+                TextColor3 = C.Muted,
+                TextSize = 10,
+                ZIndex = 54,
+                Parent = frame,
             })
 
-            local listScroll = Create("ScrollingFrame", {
-                Position = UDim2.new(0, 8, 0, 38),
-                Size = UDim2.new(1, -16, 0, 0),
-                BackgroundColor3 = Library.Theme.BgSecondary,
-                BackgroundTransparency = 1,
-                BorderSizePixel = 0,
-                ScrollBarThickness = 2,
-                CanvasSize = UDim2.new(0, 0, 0, 0),
-                Parent = frame
-            }, {Create("UICorner", {CornerRadius = UDim.new(0, 5)})})
-            BindAccent(listScroll, "ScrollBarImageColor3")
-
-            local optLayout = Create("UIListLayout", {
-                Padding = UDim.new(0, 2),
-                SortOrder = Enum.SortOrder.LayoutOrder,
-                Parent = listScroll
-            })
-            Create("UIPadding", {
-                PaddingTop = UDim.new(0, 4),
-                PaddingBottom = UDim.new(0, 4),
-                PaddingLeft = UDim.new(0, 4),
-                PaddingRight = UDim.new(0, 4),
-                Parent = listScroll
-            })
-
-            local function FormatDisplay()
-                if isMulti then
-                    local out = {}
-                    for _, item in ipairs(list) do
-                        if selectedMulti[tostring(item)] then table.insert(out, tostring(item)) end
-                    end
-                    selLabel.Text = #out > 0 and table.concat(out, ", ") or "None"
-                    return out
-                else
-                    selLabel.Text = tostring(selectedSingle)
-                    return selectedSingle
-                end
-            end
-
-            local function SetOpen(openState)
-                isOpen = openState
-                local count = math.min(#list, maxVis)
-                local listH = count * 26 + 8
-                Tween(arrow, 0.24, {Rotation = isOpen and 180 or 0}, Enum.EasingStyle.Quart)
-                if isOpen then
-                    listScroll.BackgroundTransparency = 0
-                    Tween(listScroll, 0.24, {Size = UDim2.new(1, -16, 0, listH)}, Enum.EasingStyle.Quart)
-                    Tween(frame, 0.24, {Size = UDim2.new(1, 0, 0, 44 + listH)}, Enum.EasingStyle.Quart)
-                else
-                    Tween(listScroll, 0.22, {Size = UDim2.new(1, -16, 0, 0), BackgroundTransparency = 1}, Enum.EasingStyle.Quart)
-                    Tween(frame, 0.22, {Size = UDim2.new(1, 0, 0, 36)}, Enum.EasingStyle.Quart)
-                end
-            end
-
-            local function RebuildOptions(newList)
-                list = newList or list
-                for _, ch in ipairs(listScroll:GetChildren()) do
-                    if ch:IsA("TextButton") then ch:Destroy() end
-                end
-
-                for _, rawOpt in ipairs(list) do
-                    local optStr = tostring(rawOpt)
-                    local isSel = isMulti and (selectedMulti[optStr] == true) or (selectedSingle == optStr)
-
-                    local optBtn = Create("TextButton", {
-                        Size = UDim2.new(1, 0, 0, 24),
-                        BackgroundColor3 = Library.Theme.BgElement,
-                        BackgroundTransparency = isSel and 0.25 or 1,
-                        Text = (isMulti and (isSel and "✓  " or "    ") or "  ") .. optStr,
-                        TextColor3 = isSel and Library.Theme.Accent or Library.Theme.TextMuted,
-                        Font = isSel and Enum.Font.GothamSemibold or Enum.Font.Gotham,
-                        TextSize = 11,
-                        TextXAlignment = Enum.TextXAlignment.Left,
-                        AutoButtonColor = false,
-                        Parent = listScroll
-                    }, {Create("UICorner", {CornerRadius = UDim.new(0, 4)})})
-
-                    TrackConn(optBtn.MouseButton1Click:Connect(function()
-                        PlaySound("Click")
-                        if isMulti then
-                            selectedMulti[optStr] = not selectedMulti[optStr]
-                            local arr = FormatDisplay()
-                            Library.flags[flag] = arr
-                            RebuildOptions(list)
-                            SafeCall(frame, stroke, callback, arr)
-                        else
-                            selectedSingle = optStr
-                            FormatDisplay()
-                            Library.flags[flag] = selectedSingle
-                            RebuildOptions(list)
-                            SetOpen(false)
-                            SafeCall(frame, stroke, callback, selectedSingle)
-                        end
-                    end))
-                end
-
-                listScroll.CanvasSize = UDim2.new(0, 0, 0, #list * 26 + 8)
-                FormatDisplay()
-            end
-
-            RebuildOptions(list)
-
-            TrackConn(headBtn.MouseButton1Click:Connect(function()
-                PlaySound("Click")
-                SetOpen(not isOpen)
-            end))
-
-            AttachHoverFX(frame, stroke, pad, opts.Tooltip, SetTooltip)
-            RegisterSearch(frame, stroke, text)
-
-            local function ExternalSet(val)
-                if isMulti and type(val) == "table" then
-                    table.clear(selectedMulti)
-                    for _, v in ipairs(val) do selectedMulti[tostring(v)] = true end
-                    local arr = FormatDisplay()
-                    Library.flags[flag] = arr
-                    RebuildOptions(list)
-                    SafeCall(frame, stroke, callback, arr)
-                elseif not isMulti then
-                    selectedSingle = tostring(val)
-                    Library.flags[flag] = selectedSingle
-                    RebuildOptions(list)
-                    SafeCall(frame, stroke, callback, selectedSingle)
-                end
-            end
-
-            Library.Items[flag] = {Set = ExternalSet}
-            return {
-                Set = function(_, v) ExternalSet(v) end,
-                Refresh = function(_, newOpts)
-                    RebuildOptions(newOpts)
-                    if isOpen then SetOpen(true) end
-                end
-            }
-        end
-
-        function SectionAPI:MultiDropdown(text, opts, callback)
-            opts = opts or {}
-            opts.Type = "Toggle"
-            return SectionAPI:Dropdown(text, opts, callback)
-        end
-
-        -- 10. COLORPICKER (Interactive HSV + Opacity Drawer)
-        function SectionAPI:ColorPicker(text, opts, callback)
-            opts = opts or {}
-            local flag = opts.flag or text
-            local curColor = opts.Default or Library.Theme.Accent
-            local curOpacity = tonumber(opts.Opacity) or 1
-            local h, s, v = curColor:ToHSV()
-            local isOpen = false
-            Library.flags[flag] = curColor
-
-            local frame = Create("Frame", {
-                Size = UDim2.new(1, 0, 0, 34),
-                BackgroundColor3 = Library.Theme.BgElement,
+            -- Menu
+            local menuH = math.min(#list, maxVis) * 28 + 4
+            local menu = New("Frame", {
+                Size = UDim2.new(1, -4, 0, 0),
+                Position = UDim2.new(0, 2, 1, 4),
+                BackgroundColor3 = C.SecBG,
                 ClipsDescendants = true,
-                Parent = Page
-            }, {Create("UICorner", {CornerRadius = UDim.new(0, 6)})})
-            local stroke = Create("UIStroke", {Color = Library.Theme.Border, Thickness = 1, Parent = frame})
-
-            local headBtn = Create("TextButton", {
-                Size = UDim2.new(1, 0, 0, 34),
-                BackgroundTransparency = 1,
-                Text = "",
-                AutoButtonColor = false,
-                Parent = frame
+                Visible = false,
+                ZIndex = 60,
+                Parent = frame,
             })
+            New("UICorner", {CornerRadius = UDim.new(0, 6), Parent = menu})
+            New("UIStroke", {Color = C.Border, Thickness = 1, Parent = menu})
+            local mLayout = New("UIListLayout", {SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 1), Parent = menu})
+            New("UIPadding", {PaddingTop = UDim.new(0, 2), PaddingBottom = UDim.new(0, 2), Parent = menu})
 
-            local lblWrap = Create("Frame", {
-                Position = UDim2.new(0, 10, 0, 0),
-                Size = UDim2.new(1, -55, 1, 0),
-                BackgroundTransparency = 1,
-                Parent = headBtn
-            })
-            local pad = Create("UIPadding", {Parent = lblWrap})
+            local multiSelected = {}
+            if multi and type(def) == "table" then for _, v in ipairs(def) do multiSelected[v] = true end end
 
-            Create("TextLabel", {
-                Size = UDim2.new(1, 0, 1, 0),
-                BackgroundTransparency = 1,
-                Text = tostring(text or "ColorPicker"),
-                TextColor3 = Library.Theme.Text,
-                Font = Enum.Font.GothamMedium,
-                TextSize = 12,
-                TextXAlignment = Enum.TextXAlignment.Left,
-                Parent = lblWrap
-            })
-
-            local swatch = Create("Frame", {
-                AnchorPoint = Vector2.new(1, 0.5),
-                Position = UDim2.new(1, -10, 0.5, 0),
-                Size = UDim2.new(0, 28, 0, 16),
-                BackgroundColor3 = curColor,
-                Parent = headBtn
-            }, {
-                Create("UICorner", {CornerRadius = UDim.new(0, 4)}),
-                Create("UIStroke", {Color = Library.Theme.Border, Thickness = 1})
-            })
-
-            -- HSV Picker Area
-            local svBox = Create("TextButton", {
-                Position = UDim2.new(0, 10, 0, 40),
-                Size = UDim2.new(1, -20, 0, 80),
-                BackgroundColor3 = Color3.fromHSV(h, 1, 1),
-                Text = "",
-                AutoButtonColor = false,
-                Parent = frame
-            }, {Create("UICorner", {CornerRadius = UDim.new(0, 5)})})
-
-            Create("Frame", {
-                Size = UDim2.new(1, 0, 1, 0),
-                BackgroundColor3 = Color3.new(1, 1, 1),
-                Parent = svBox
-            }, {
-                Create("UICorner", {CornerRadius = UDim.new(0, 5)}),
-                Create("UIGradient", {
-                    Transparency = NumberSequence.new({
-                        NumberSequenceKeypoint.new(0, 0),
-                        NumberSequenceKeypoint.new(1, 1)
-                    })
+            for _, item in ipairs(list) do
+                local opt = New("TextButton", {
+                    Size = UDim2.new(1, -4, 0, 26),
+                    BackgroundTransparency = 1,
+                    Text = "  " .. item,
+                    TextColor3 = (not multi and item == def) and Library.accent or C.Muted,
+                    TextSize = 11,
+                    Font = Enum.Font.GothamMedium,
+                    TextXAlignment = Enum.TextXAlignment.Left,
+                    ZIndex = 61,
+                    Parent = menu,
                 })
-            })
+                New("UICorner", {CornerRadius = UDim.new(0, 4), Parent = opt})
 
-            Create("Frame", {
-                Size = UDim2.new(1, 0, 1, 0),
-                BackgroundColor3 = Color3.new(0, 0, 0),
-                Parent = svBox
-            }, {
-                Create("UICorner", {CornerRadius = UDim.new(0, 5)}),
-                Create("UIGradient", {
-                    Rotation = 90,
-                    Transparency = NumberSequence.new({
-                        NumberSequenceKeypoint.new(0, 1),
-                        NumberSequenceKeypoint.new(1, 0)
-                    })
-                })
-            })
-
-            local svCursor = Create("Frame", {
-                AnchorPoint = Vector2.new(0.5, 0.5),
-                Position = UDim2.new(s, 0, 1 - v, 0),
-                Size = UDim2.new(0, 10, 0, 10),
-                BackgroundTransparency = 1,
-                ZIndex = 4,
-                Parent = svBox
-            }, {
-                Create("UICorner", {CornerRadius = UDim.new(1, 0)}),
-                Create("UIStroke", {Color = Color3.new(1, 1, 1), Thickness = 2})
-            })
-
-            -- Hue Bar
-            local hueBar = Create("TextButton", {
-                Position = UDim2.new(0, 10, 0, 128),
-                Size = UDim2.new(1, -20, 0, 10),
-                BackgroundColor3 = Color3.new(1, 1, 1),
-                Text = "",
-                AutoButtonColor = false,
-                Parent = frame
-            }, {
-                Create("UICorner", {CornerRadius = UDim.new(1, 0)}),
-                Create("UIGradient", {
-                    Color = ColorSequence.new({
-                        ColorSequenceKeypoint.new(0.00, Color3.fromRGB(255, 0, 0)),
-                        ColorSequenceKeypoint.new(0.17, Color3.fromRGB(255, 255, 0)),
-                        ColorSequenceKeypoint.new(0.33, Color3.fromRGB(0, 255, 0)),
-                        ColorSequenceKeypoint.new(0.50, Color3.fromRGB(0, 255, 255)),
-                        ColorSequenceKeypoint.new(0.67, Color3.fromRGB(0, 0, 255)),
-                        ColorSequenceKeypoint.new(0.83, Color3.fromRGB(255, 0, 255)),
-                        ColorSequenceKeypoint.new(1.00, Color3.fromRGB(255, 0, 0))
-                    })
-                })
-            })
-
-            local hueCursor = Create("Frame", {
-                AnchorPoint = Vector2.new(0.5, 0.5),
-                Position = UDim2.new(h, 0, 0.5, 0),
-                Size = UDim2.new(0, 6, 0, 14),
-                BackgroundColor3 = Color3.new(1, 1, 1),
-                Parent = hueBar
-            }, {Create("UICorner", {CornerRadius = UDim.new(1, 0)})})
-
-            -- Opacity Bar
-            local opBar = Create("TextButton", {
-                Position = UDim2.new(0, 10, 0, 146),
-                Size = UDim2.new(1, -20, 0, 8),
-                BackgroundColor3 = Library.Theme.BgSecondary,
-                Text = "",
-                AutoButtonColor = false,
-                Parent = frame
-            }, {Create("UICorner", {CornerRadius = UDim.new(1, 0)})})
-
-            local opFill = Create("Frame", {
-                Size = UDim2.new(curOpacity, 0, 1, 0),
-                BackgroundColor3 = curColor,
-                Parent = opBar
-            }, {Create("UICorner", {CornerRadius = UDim.new(1, 0)})})
-
-            local function UpdateColor(silent)
-                curColor = Color3.fromHSV(h, s, v)
-                Library.flags[flag] = curColor
-                swatch.BackgroundColor3 = curColor
-                svBox.BackgroundColor3 = Color3.fromHSV(h, 1, 1)
-                svCursor.Position = UDim2.new(s, 0, 1 - v, 0)
-                hueCursor.Position = UDim2.new(h, 0, 0.5, 0)
-                opFill.Size = UDim2.new(curOpacity, 0, 1, 0)
-                opFill.BackgroundColor3 = curColor
-                if not silent then
-                    SafeCall(frame, stroke, callback, curColor, curOpacity)
-                end
+                AddConn(opt.MouseButton1Click:Connect(function()
+                    PlaySound("click")
+                    if multi then
+                        multiSelected[item] = not multiSelected[item]
+                        opt.TextColor3 = multiSelected[item] and Library.accent or C.Muted
+                        local result = {}
+                        for k in pairs(multiSelected) do table.insert(result, k) end
+                        if flag then Library.flags[flag] = result end
+                        selLabel.Text = table.concat(result, ", ")
+                        if cb then Safe(cb, result) end
+                    else
+                        for _, c in ipairs(menu:GetChildren()) do if c:IsA("TextButton") then c.TextColor3 = C.Muted end end
+                        opt.TextColor3 = Library.accent
+                        selLabel.Text = item
+                        if flag then Library.flags[flag] = item end
+                        if cb then Safe(cb, item) end
+                        -- Close
+                        Tw(menu, 0.2, {Size = UDim2.new(1, -4, 0, 0)})
+                        Tw(arrow, 0.25, {Rotation = 0})
+                        task.delay(0.2, function() menu.Visible = false end)
+                    end
+                end))
             end
 
-            local dragSV, dragHue, dragOp = false, false, false
-            TrackConn(svBox.InputBegan:Connect(function(inp)
-                if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
-                    dragSV = true
-                    s = math.clamp((inp.Position.X - svBox.AbsolutePosition.X) / math.max(1, svBox.AbsoluteSize.X), 0, 1)
-                    v = 1 - math.clamp((inp.Position.Y - svBox.AbsolutePosition.Y) / math.max(1, svBox.AbsoluteSize.Y), 0, 1)
-                    UpdateColor(false)
-                    inp.Changed:Connect(function() if inp.UserInputState == Enum.UserInputState.End then dragSV = false end end)
-                end
-            end))
-
-            TrackConn(hueBar.InputBegan:Connect(function(inp)
-                if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
-                    dragHue = true
-                    h = math.clamp((inp.Position.X - hueBar.AbsolutePosition.X) / math.max(1, hueBar.AbsoluteSize.X), 0, 1)
-                    UpdateColor(false)
-                    inp.Changed:Connect(function() if inp.UserInputState == Enum.UserInputState.End then dragHue = false end end)
-                end
-            end))
-
-            TrackConn(opBar.InputBegan:Connect(function(inp)
-                if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
-                    dragOp = true
-                    curOpacity = tonumber(string.format("%.2f", math.clamp((inp.Position.X - opBar.AbsolutePosition.X) / math.max(1, opBar.AbsoluteSize.X), 0, 1))) or 1
-                    UpdateColor(false)
-                    inp.Changed:Connect(function() if inp.UserInputState == Enum.UserInputState.End then dragOp = false end end)
-                end
-            end))
-
-            TrackConn(UserInputService.InputChanged:Connect(function(inp)
-                if inp.UserInputType == Enum.UserInputType.MouseMovement or inp.UserInputType == Enum.UserInputType.Touch then
-                    if dragSV then
-                        s = math.clamp((inp.Position.X - svBox.AbsolutePosition.X) / math.max(1, svBox.AbsoluteSize.X), 0, 1)
-                        v = 1 - math.clamp((inp.Position.Y - svBox.AbsolutePosition.Y) / math.max(1, svBox.AbsoluteSize.Y), 0, 1)
-                        UpdateColor(false)
-                    elseif dragHue then
-                        h = math.clamp((inp.Position.X - hueBar.AbsolutePosition.X) / math.max(1, hueBar.AbsoluteSize.X), 0, 1)
-                        UpdateColor(false)
-                    elseif dragOp then
-                        curOpacity = tonumber(string.format("%.2f", math.clamp((inp.Position.X - opBar.AbsolutePosition.X) / math.max(1, opBar.AbsoluteSize.X), 0, 1))) or 1
-                        UpdateColor(false)
+            local ddOpen = false
+            AddConn(frame.InputBegan:Connect(function(inp)
+                if inp.UserInputType == Enum.UserInputType.MouseButton1 then
+                    PlaySound("click")
+                    ddOpen = not ddOpen
+                    menu.Visible = ddOpen
+                    if ddOpen then
+                        Tw(menu, 0.28, {Size = UDim2.new(1, -4, 0, menuH)}, Enum.EasingStyle.Quart)
+                        Tw(arrow, 0.28, {Rotation = 180})
+                    else
+                        Tw(menu, 0.2, {Size = UDim2.new(1, -4, 0, 0)})
+                        Tw(arrow, 0.25, {Rotation = 0})
+                        task.delay(0.2, function() menu.Visible = false end)
                     end
                 end
             end))
 
-            TrackConn(headBtn.MouseButton1Click:Connect(function()
-                PlaySound("Click")
-                isOpen = not isOpen
-                Tween(frame, 0.25, {Size = UDim2.new(1, 0, 0, isOpen and 164 or 34)}, Enum.EasingStyle.Quart)
-            end))
-
-            AttachHoverFX(frame, stroke, pad, opts.Tooltip, SetTooltip)
-            RegisterSearch(frame, stroke, text)
-            Library.Items[flag] = {
-                Set = function(c)
-                    if typeof(c) == "Color3" then
-                        h, s, v = c:ToHSV()
-                        UpdateColor(false)
-                    end
-                end
-            }
-            return Library.Items[flag]
+            return {Set = function(v) selLabel.Text = type(v) == "table" and table.concat(v, ", ") or v end}
         end
 
-        -- 11. KEYBIND (Supports Hold & Toggle Modes + Keybind Overlay Pulse)
-        function SectionAPI:Bind(text, opts, callback)
+        -- ======================== KEYBIND ========================
+        function sec:Bind(name, opts, cb)
             opts = opts or {}
-            local flag = opts.flag or text
-            local mode = string.lower(tostring(opts.Mode or "Toggle"))
-            local boundKey = ParseKey(opts.Default or "None")
-            local listening = false
-            local activeState = false
-            Library.flags[flag] = FormatKey(boundKey)
+            local flag = opts.flag
+            local def = opts.Default or "None"
+            local mode = opts.Mode or "Toggle"
+            if flag then Library.flags[flag] = def end
 
-            local frame = Create("Frame", {
-                Size = UDim2.new(1, 0, 0, 34),
-                BackgroundColor3 = Library.Theme.BgElement,
-                Parent = Page
-            }, {Create("UICorner", {CornerRadius = UDim.new(0, 6)})})
-            local stroke = Create("UIStroke", {Color = Library.Theme.Border, Thickness = 1, Parent = frame})
+            local frame, stroke = MakeElement(name, 38)
+            MakeLabel(frame, name, 90)
 
-            local lblWrap = Create("Frame", {
-                Position = UDim2.new(0, 10, 0, 0),
-                Size = UDim2.new(1, -95, 1, 0),
-                BackgroundTransparency = 1,
-                Parent = frame
-            })
-            local pad = Create("UIPadding", {Parent = lblWrap})
-
-            Create("TextLabel", {
-                Size = UDim2.new(1, 0, 1, 0),
-                BackgroundTransparency = 1,
-                Text = tostring(text or "Keybind"),
-                TextColor3 = Library.Theme.Text,
-                Font = Enum.Font.GothamMedium,
-                TextSize = 12,
-                TextXAlignment = Enum.TextXAlignment.Left,
-                TextTruncate = Enum.TextTruncate.AtEnd,
-                Parent = lblWrap
-            })
-
-            local keyBtn = Create("TextButton", {
-                AnchorPoint = Vector2.new(1, 0.5),
-                Position = UDim2.new(1, -8, 0.5, 0),
-                Size = UDim2.new(0, 74, 0, 22),
-                BackgroundColor3 = Library.Theme.BgSecondary,
-                Text = "[" .. FormatKey(boundKey) .. "]",
-                Font = Enum.Font.GothamBold,
+            local bindLabel = New("TextButton", {
+                Size = UDim2.new(0, 80, 0, 24),
+                Position = UDim2.new(1, -88, 0.5, -12),
+                BackgroundColor3 = C.SecBG,
+                Text = "[" .. def .. "]",
+                TextColor3 = Library.accent,
                 TextSize = 11,
-                AutoButtonColor = false,
-                Parent = frame
-            }, {
-                Create("UICorner", {CornerRadius = UDim.new(0, 4)}),
-                Create("UIStroke", {Color = Library.Theme.Border, Thickness = 1})
+                Font = Enum.Font.GothamBold,
+                ZIndex = 55,
+                Parent = frame,
             })
-            BindAccent(keyBtn, "TextColor3")
+            New("UICorner", {CornerRadius = UDim.new(0, 5), Parent = bindLabel})
+            New("UIStroke", {Color = C.Border, Thickness = 1, Parent = bindLabel})
+            table.insert(Library.elements, {accentText = bindLabel})
 
-            local kbOverlayItem = CreateKeybindEntry(tostring(text), FormatKey(boundKey))
+            local listening = false
+            local currentBind = def
+            local bindActive = false
+            local kbItemName = name
 
-            TrackConn(keyBtn.MouseButton1Click:Connect(function()
-                PlaySound("Click")
+            AddKeybindItem(name, def)
+
+            AddConn(bindLabel.MouseButton1Click:Connect(function()
+                PlaySound("click")
                 listening = true
-                keyBtn.Text = "[...]"
+                bindLabel.Text = "[...]"
             end))
 
-            TrackConn(UserInputService.InputBegan:Connect(function(inp, gpe)
+            AddConn(UIS.InputBegan:Connect(function(inp, gpe)
+                if gpe then return end
                 if listening then
-                    if inp.KeyCode == Enum.KeyCode.Escape or inp.KeyCode == Enum.KeyCode.Backspace then
-                        boundKey = Enum.KeyCode.Unknown
-                    elseif inp.UserInputType == Enum.UserInputType.Keyboard then
-                        boundKey = inp.KeyCode
-                    elseif inp.UserInputType == Enum.UserInputType.MouseButton2 or inp.UserInputType == Enum.UserInputType.MouseButton3 then
-                        boundKey = inp.UserInputType
-                    else
-                        return
-                    end
                     listening = false
-                    local formatted = FormatKey(boundKey)
-                    keyBtn.Text = "[" .. formatted .. "]"
-                    Library.flags[flag] = formatted
-                    kbOverlayItem.SetKey(formatted)
+                    local keyName = inp.KeyCode.Name ~= "Unknown" and inp.KeyCode.Name or inp.UserInputType.Name
+                    currentBind = keyName
+                    bindLabel.Text = "[" .. keyName .. "]"
+                    if flag then Library.flags[flag] = keyName end
+                    if Library.keybindListItems[kbItemName] then
+                        Library.keybindListItems[kbItemName].keyLabel.Text = "[" .. keyName .. "]"
+                    end
                     return
                 end
 
-                if gpe or boundKey == Enum.KeyCode.Unknown then return end
-                if inp.KeyCode == boundKey or inp.UserInputType == boundKey then
-                    kbOverlayItem.Pulse()
-                    if mode == "hold" then
-                        activeState = true
-                        kbOverlayItem.SetActive(true)
-                        SafeCall(frame, stroke, callback, true)
-                    else
-                        activeState = not activeState
-                        kbOverlayItem.SetActive(activeState)
-                        SafeCall(frame, stroke, callback, activeState)
+                local keyName = inp.KeyCode.Name ~= "Unknown" and inp.KeyCode.Name or inp.UserInputType.Name
+                if keyName == currentBind then
+                    PulseKeybindItem(kbItemName)
+                    if mode == "Toggle" then
+                        bindActive = not bindActive
+                        if flag then Library.flags[flag .. "_Active"] = bindActive end
+                        if cb then Safe(cb, bindActive) end
+                    elseif mode == "Hold" then
+                        bindActive = true
+                        if cb then Safe(cb, true) end
                     end
                 end
             end))
 
-            TrackConn(UserInputService.InputEnded:Connect(function(inp)
-                if mode == "hold" and activeState and (inp.KeyCode == boundKey or inp.UserInputType == boundKey) then
-                    activeState = false
-                    kbOverlayItem.SetActive(false)
-                    SafeCall(frame, stroke, callback, false)
+            AddConn(UIS.InputEnded:Connect(function(inp)
+                if mode == "Hold" then
+                    local keyName = inp.KeyCode.Name ~= "Unknown" and inp.KeyCode.Name or inp.UserInputType.Name
+                    if keyName == currentBind and bindActive then
+                        bindActive = false
+                        if cb then Safe(cb, false) end
+                    end
                 end
             end))
 
-            AttachHoverFX(frame, stroke, pad, opts.Tooltip, SetTooltip)
-            RegisterSearch(frame, stroke, text)
-
-            Library.Items[flag] = {
-                Set = function(v)
-                    boundKey = ParseKey(v)
-                    local formatted = FormatKey(boundKey)
-                    keyBtn.Text = "[" .. formatted .. "]"
-                    Library.flags[flag] = formatted
-                    kbOverlayItem.SetKey(formatted)
-                end
-            }
-            return Library.Items[flag]
+            return {Set = function(k) currentBind = k; bindLabel.Text = "[" .. k .. "]" end}
         end
-        SectionAPI.Keybind = SectionAPI.Bind
 
-        return SectionAPI
+        -- ======================== LABEL ========================
+        function sec:Label(text)
+            local frame = New("Frame", {
+                Size = UDim2.new(1, -4, 0, 24),
+                BackgroundTransparency = 1,
+                ZIndex = 53,
+                Parent = content,
+            })
+            frame:SetAttribute("ElName", text)
+            table.insert(sec.elementFrames, frame)
+            New("TextLabel", {
+                Size = UDim2.new(1, 0, 1, 0),
+                BackgroundTransparency = 1,
+                Text = "ℹ " .. text,
+                TextColor3 = C.Muted,
+                TextSize = 11,
+                Font = Enum.Font.Gotham,
+                TextXAlignment = Enum.TextXAlignment.Left,
+                ZIndex = 54,
+                Parent = frame,
+            })
+        end
+
+        -- ======================== DIVIDER ========================
+        function sec:Divider()
+            local frame = New("Frame", {
+                Size = UDim2.new(1, -4, 0, 8),
+                BackgroundTransparency = 1,
+                ZIndex = 53,
+                Parent = content,
+            })
+            frame:SetAttribute("ElName", "")
+            table.insert(sec.elementFrames, frame)
+            New("Frame", {
+                Size = UDim2.new(1, 0, 0, 1),
+                Position = UDim2.new(0, 0, 0.5, 0),
+                BackgroundColor3 = C.Border,
+                Parent = frame,
+            })
+        end
+
+        -- ======================== PARAGRAPH ========================
+        function sec:Paragraph(title, text)
+            local frame = New("Frame", {
+                Size = UDim2.new(1, -4, 0, 50),
+                BackgroundColor3 = C.ElBG,
+                ZIndex = 53,
+                Parent = content,
+            })
+            frame:SetAttribute("ElName", title)
+            frame:SetAttribute("OrigBT", 0)
+            New("UICorner", {CornerRadius = UDim.new(0, 6), Parent = frame})
+            New("UIStroke", {Color = C.Border, Thickness = 1, Parent = frame})
+            table.insert(sec.elementFrames, frame)
+            New("TextLabel", {
+                Size = UDim2.new(1, -16, 0, 18),
+                Position = UDim2.new(0, 8, 0, 4),
+                BackgroundTransparency = 1,
+                Text = title,
+                TextColor3 = C.Text,
+                TextSize = 12,
+                Font = Enum.Font.GothamBold,
+                TextXAlignment = Enum.TextXAlignment.Left,
+                ZIndex = 54,
+                Parent = frame,
+            })
+            New("TextLabel", {
+                Size = UDim2.new(1, -16, 0, 22),
+                Position = UDim2.new(0, 8, 0, 22),
+                BackgroundTransparency = 1,
+                Text = text,
+                TextColor3 = C.Muted,
+                TextSize = 11,
+                Font = Enum.Font.Gotham,
+                TextXAlignment = Enum.TextXAlignment.Left,
+                TextWrapped = true,
+                ZIndex = 54,
+                Parent = frame,
+            })
+        end
+
+        -- ======================== SUBSECTION ========================
+        function sec:Subsection(title)
+            local frame = New("Frame", {
+                Size = UDim2.new(1, -4, 0, 22),
+                BackgroundTransparency = 1,
+                ZIndex = 53,
+                Parent = content,
+            })
+            frame:SetAttribute("ElName", title)
+            table.insert(sec.elementFrames, frame)
+            local lbl = New("TextLabel", {
+                Size = UDim2.new(1, 0, 1, 0),
+                BackgroundTransparency = 1,
+                Text = title:upper(),
+                TextColor3 = Library.accent,
+                TextSize = 10,
+                Font = Enum.Font.GothamBold,
+                TextXAlignment = Enum.TextXAlignment.Left,
+                LetterSpacing = 1,
+                ZIndex = 54,
+                Parent = frame,
+            })
+            table.insert(Library.elements, {accentText = lbl})
+        end
+
+        return sec
     end
-    WindowObj.Tab = WindowObj.Section
 
-    -- ==================== BUILT-IN SETTINGS & CONFIGS TAB ====================
-    task.defer(function()
-        local Settings = WindowObj:Section("⚙ Settings")
-
-        Settings:Subsection("Themes & Chroma")
-        Settings:Dropdown("Preset Theme", {
-            flag = "_ThemePreset",
-            list = {"Ocean Blue", "Deep Cyan", "Emerald Sea", "Sunset Coral", "Amber Gold"},
-            Default = "Ocean Blue"
-        }, function(choice)
-            Library.RGBMode = false
-            if Library.Presets[choice] then
-                Library:SetAccent(Library.Presets[choice])
-            end
-        end)
-
-        Settings:Toggle("RGB / Chroma Mode", {flag = "_RGBMode", Default = false}, function(state)
-            Library.RGBMode = state
-        end)
-
-        Settings:ColorPicker("Custom Accent", {flag = "_CustomAccent", Default = Library.Theme.Accent}, function(col)
-            Library.RGBMode = false
-            Library:SetAccent(col)
-        end)
-
-        Settings:Divider()
-        Settings:Subsection("UI & Overlays")
-
-        Settings:Toggle("UI Sound Effects", {flag = "_UISounds", Default = true}, function(state)
-            Library.SoundEnabled = state
-        end)
-
-        Settings:Toggle("Show Top Watermark", {flag = "_ShowWM", Default = true}, function(state)
-            Watermark.Visible = state
-        end)
-
-        Settings:Toggle("Show Keybind List", {flag = "_ShowKB", Default = true}, function(state)
-            KeybindOverlay.Visible = state
-        end)
-
-        Settings:Bind("UI Toggle Key", {flag = "_UIToggleKey", Default = "RightShift", Mode = "Toggle"}, function()
-            local parsed = ParseKey(Library.flags["_UIToggleKey"])
-            if parsed ~= Enum.KeyCode.Unknown then
-                Library.ToggleKey = parsed
-                uiKbEntry.SetKey(FormatKey(parsed))
-            end
-        end)
-
-        Settings:Divider()
-        Settings:Subsection("Configuration System")
-
-        local cfgName = "Default"
-        local selectedCfg = "Default"
-        local cfgDropdown = nil
-
-        Settings:Box("Config Name", {flag = "_CfgName", Default = "Default", Placeholder = "Enter config name..."}, function(txt)
-            if txt ~= "" then cfgName = txt end
-        end)
-
-        cfgDropdown = Settings:Dropdown("Saved Configs", {
-            flag = "_CfgSelect",
-            list = ListConfigsSafe(),
-            Default = "Default"
-        }, function(sel)
-            selectedCfg = sel
-        end)
-
-        Settings:Button("Create / Save Config", function()
-            local target = (cfgName ~= "" and cfgName) or selectedCfg
-            SaveFileSafe(target, EncodeFlags())
-            cfgDropdown:Refresh(ListConfigsSafe())
-            Library:Notify("Config Saved", "Saved configuration: " .. target, 2.5, "success")
-        end)
-
-        Settings:Button("Load Selected Config", function()
-            local raw = LoadFileSafe(selectedCfg)
-            if raw and ApplyEncodedFlags(raw) then
-                Library:Notify("Config Loaded", "Loaded: " .. selectedCfg, 2.5, "info")
-            else
-                Library:Notify("Config Error", "Config not found: " .. selectedCfg, 3, "error")
-            end
-        end)
-
-        Settings:Button("Rename Selected Config", function()
-            local raw = LoadFileSafe(selectedCfg)
-            if raw and cfgName ~= "" and cfgName ~= selectedCfg then
-                SaveFileSafe(cfgName, raw)
-                DeleteFileSafe(selectedCfg)
-                selectedCfg = cfgName
-                cfgDropdown:Refresh(ListConfigsSafe())
-                Library:Notify("Config Renamed", "Renamed to: " .. cfgName, 2.5, "info")
-            else
-                Library:Notify("Rename Warning", "Type a new Config Name first!", 3, "warning")
-            end
-        end)
-
-        Settings:Button("Delete Selected Config", function()
-            DeleteFileSafe(selectedCfg)
-            cfgDropdown:Refresh(ListConfigsSafe())
-            Library:Notify("Config Deleted", "Removed: " .. selectedCfg, 2.5, "warning")
-        end)
-
-        Settings:Toggle("Auto-Load Config", {flag = "_AutoLoadCfg", Default = false}, function(state)
-            if state then
-                SaveFileSafe("_autoload", selectedCfg)
-            else
-                DeleteFileSafe("_autoload")
-            end
-        end)
-
-        Settings:Divider()
-        Settings:Button("Unload UI & Cleanup Memory", function()
-            Library:Unload()
-        end)
-
-        -- Check Auto-Load on Startup
-        local autoCfg = LoadFileSafe("_autoload")
-        if autoCfg and autoCfg ~= "" then
-            local raw = LoadFileSafe(autoCfg)
-            if raw then ApplyEncodedFlags(raw) end
-        end
-    end)
-
-    return WindowObj
+    return Window
 end
 
+-- ======================== CLIPBOARD ========================
+function Library:SetClipboard(text)
+    if setclipboard then setclipboard(text)
+    elseif toclipboard then toclipboard(text)
+    end
+    Library:Notify("Clipboard", "Copied to clipboard!", 2, "success")
+end
+
+-- ======================== UI TOGGLE KEYBIND ========================
+AddConn(UIS.InputBegan:Connect(function(inp, gpe)
+    if gpe then return end
+    if inp.KeyCode == Library.toggleKey then
+        Library.visible = not Library.visible
+        if Library.window then
+            if Library.visible then
+                Library.window.Visible = true
+                Tw(Library.window, 0.25, {Size = Library.window:GetAttribute("OrigSize") or Library.window.Size}, Enum.EasingStyle.Back)
+            else
+                Tw(Library.window, 0.2, {Size = UDim2.new(0, Library.window.Size.X.Offset, 0, 0)})
+                task.delay(0.2, function() Library.window.Visible = false end)
+            end
+        end
+    end
+end))
+
+-- ======================== RGB / CHROMA LOOP ========================
+AddConn(RS.Heartbeat:Connect(function()
+    if Library.rgb and not Library.unloaded then
+        local hue = (tick() % 5) / 5
+        local newColor = Color3.fromHSV(hue, 0.85, 1)
+        SetAccent(newColor)
+    end
+end))
+
+-- ======================== UNLOAD SYSTEM ========================
+function Library:Unload()
+    Library.unloaded = true
+    for _, conn in ipairs(Library.connections) do
+        pcall(function() conn:Disconnect() end)
+    end
+    Library.connections = {}
+    if Library.gui then
+        Tw(Library.gui, 0.3, {})
+        task.delay(0.05, function()
+            pcall(function() Library.gui:Destroy() end)
+        end)
+    end
+end
+
+-- ======================== ERROR SHAKE HELPER ========================
+function Library:ShakeElement(frame)
+    if not frame then return end
+    local origPos = frame.Position
+    local shakeOffsets = {-5, 5, -4, 4, -2, 2, 0}
+    for i, offset in ipairs(shakeOffsets) do
+        task.delay(i * 0.04, function()
+            if frame and frame.Parent then
+                frame.Position = UDim2.new(origPos.X.Scale, origPos.X.Offset + offset, origPos.Y.Scale, origPos.Y.Offset)
+            end
+        end)
+    end
+    task.delay(0.35, function()
+        if frame and frame.Parent then frame.Position = origPos end
+    end)
+end
+
+-- ======================== RETURN ========================
 return Library
+
+--[[
+    ============================================
+    USAGE EXAMPLE (Paste below to test)
+    ============================================
+
+local Library = loadstring(game:HttpGet("YOUR_GITHUB_RAW_URL"))()
+local Window = Library:CreateWindow("NOVA Hub v3.3", {Width = 330, Height = 480})
+
+-- ===== Main & Player =====
+local Main = Window:Section("Main & Player")
+Main:Paragraph("Welcome", "Settings auto-saved!")
+
+Main:Toggle("God Mode", {flag = "GodMode", Default = false}, function(s)
+    print("God Mode:", s)
+end)
+
+Main:Slider("WalkSpeed", {flag = "PlayerSpeed", Min = 16, Max = 200, Default = 16, Step = 1, Suffix = " ws"}, function(v)
+    local h = game.Players.LocalPlayer.Character and game.Players.LocalPlayer.Character:FindFirstChild("Humanoid")
+    if h then h.WalkSpeed = v end
+end)
+
+Main:Slider("JumpPower", {flag = "PlayerJump", Min = 50, Max = 350, Default = 50, Suffix = " jp"}, function(v)
+    local h = game.Players.LocalPlayer.Character and game.Players.LocalPlayer.Character:FindFirstChild("Humanoid")
+    if h then h.JumpPower = v end
+end)
+
+Main:Box("Target Player Name", {flag = "TargetPlayer", Type = "string", Default = "", Placeholder = "Type username..."}, function(t)
+    print("Target:", t)
+end)
+
+Main:Button("Teleport to Spawn", function()
+    local c = game.Players.LocalPlayer.Character
+    if c and c:FindFirstChild("HumanoidRootPart") then
+        c.HumanoidRootPart.CFrame = CFrame.new(0, 50, 0)
+        Library:Notify("Teleport", "Successfully teleported!", 2, "success")
+    end
+end)
+
+-- ===== Combat & Visuals =====
+local Combat = Window:Section("Combat & Visuals")
+
+Combat:Toggle("Enable ESP Box", {flag = "EspToggle", Default = true}, function(s)
+    print("ESP:", s)
+end)
+
+Combat:ColorPicker("ESP Color", {flag = "EspColor", Default = Color3.fromRGB(255, 0, 85), Opacity = 0.85}, function(c, o)
+    print("ESP Color:", c, "Opacity:", o)
+end)
+
+Combat:Dropdown("Aimbot Target Part", {flag = "AimPart", list = {"Head", "HumanoidRootPart", "Torso", "Random"}, Default = "Head", MaxVisible = 4}, function(s)
+    print("Aimbot:", s)
+end)
+
+Combat:Dropdown("Target Teams", {flag = "TargetTeams", Type = "Toggle", list = {"Red Team", "Blue Team", "Guards", "Criminals"}, Default = {"Red Team", "Criminals"}}, function(l)
+    print("Teams:", table.concat(l, ", "))
+end)
+
+Combat:Bind("Aimbot Keybind", {flag = "AimKey", Default = "MouseButton2", Mode = "Hold"}, function(a)
+    print("Aimbot:", a and "ACTIVE" or "INACTIVE")
+end)
+
+-- ===== Utilities =====
+local Extra = Window:Section("Utilities")
+
+Extra:Button("Success Notify", function()
+    Library:Notify("Success", "Action completed!", 3, "success")
+end)
+
+Extra:Button("Warning Notify", function()
+    Library:Notify("Warning", "Low health!", 3, "warning")
+end)
+
+Extra:Button("Error Notify", function()
+    Library:Notify("Error", "Connection failed!", 3, "error")
+end)
+
+Extra:Button("Copy Discord Link", function()
+    Library:SetClipboard("https://discord.gg/novahub")
+end)
+
+Extra:Button("Toggle RGB Mode", function()
+    Library.rgb = not Library.rgb
+    Library:Notify("RGB", Library.rgb and "Enabled!" or "Disabled!", 2, "info")
+end)
+
+Extra:Button("Print All Flags (F9)", function()
+    for k, v in pairs(Library.flags) do
+        print(k, "=>", tostring(v))
+    end
+    Library:Notify("Debug", "Printed to Console (F9)", 2, "info")
+end)
+
+Extra:Button("Unload UI", function()
+    Library:Unload()
+end)
+]]
