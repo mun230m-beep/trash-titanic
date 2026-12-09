@@ -1,1194 +1,1862 @@
 --[[
-    NOVA UI v3.2 - Trash Titanic integration + Config Manager
-    Uses the user's Arena ai UI library and preserves its public API.
+    NOVA UI Library
+    Version: 1.0.0
+    Platform: Roblox Luau (ModuleScript / LocalScript environment)
 
-    Load this script in an environment that supports loadstring + HttpGet
-    and the game-specific APIs already used by the original script.
+    Usage:
+        local Library = require(path.To.NOVA_UI)
+        local Window = Library:CreateWindow({ Title = "NOVA", Subtitle = "Premium UI" })
+        local Tab = Window:AddTab({ Title = "Main", Icon = "⌂" })
+        local Section = Tab:AddSection({ Title = "General" })
+
+    Notes:
+      - This is a client UI library for Roblox experiences.
+      - Roblox does not provide a client-side filesystem or clipboard API.
+        Config persistence and clipboard support are provided through optional adapters.
+      - Call Library:Unload() when the UI is no longer needed.
 ]]
 
---==============================================================
--- UI LIBRARY + SERVICES
---==============================================================
-local LIBRARY_URL = "https://raw.githubusercontent.com/mun230m-beep/trash-titanic/refs/heads/main/Arena%20ai"
-local Library = loadstring(game:HttpGet(LIBRARY_URL))()
+local NOVA = {}
+NOVA.__index = NOVA
+NOVA.Version = "1.0.0"
 
 local Players = game:GetService("Players")
-local UIS = game:GetService("UserInputService")
-local RS = game:GetService("ReplicatedStorage")
+local TweenService = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
 local RunService = game:GetService("RunService")
-local VirtualUser = game:GetService("VirtualUser")
-local LP = Players.LocalPlayer
-local PlayerGui = LP:WaitForChild("PlayerGui")
+local HttpService = game:GetService("HttpService")
+local Stats = game:GetService("Stats")
 
-local Window = Library:CreateWindow("NOVA | Trash Titanic", {
-    Width = 350,
-    Height = 520,
-})
+local LocalPlayer = Players.LocalPlayer
 
---==============================================================
--- GLOBAL STATE / CLEANUP
---==============================================================
-local Remotes = RS:WaitForChild("Remotes", 5)
-local LOOP_DELAY = 0.1
-local farmDelay = 0.18
-local eggType = "Basic"
-local vehicleId = 1
-local giftChestId = 52
-local selectedShoveTarget = "Nearest"
-local currentStatus = "Ready"
-local currentBagAmount = "--"
-local getCurrentBagAmount = nil
-local unloaded = false
-local runtimeConnections = {}
-local managedStops = {}
-local AutoSellRuntime = {busy = false}
+local DEFAULT_THEME = {
+    Background = Color3.fromRGB(10, 12, 16),
+    Surface = Color3.fromRGB(17, 20, 26),
+    Surface2 = Color3.fromRGB(23, 27, 35),
+    Surface3 = Color3.fromRGB(30, 35, 44),
+    Text = Color3.fromRGB(238, 243, 248),
+    Muted = Color3.fromRGB(139, 151, 166),
+    Border = Color3.fromRGB(43, 51, 63),
+    Accent = Color3.fromRGB(68, 205, 232),
+    AccentDark = Color3.fromRGB(27, 125, 153),
+    Success = Color3.fromRGB(76, 201, 140),
+    Warning = Color3.fromRGB(245, 190, 85),
+    Error = Color3.fromRGB(244, 102, 112),
+}
 
-local function trackConnection(connection)
-    if connection then
-        table.insert(runtimeConnections, connection)
+local THEMES = {
+    Dark = DEFAULT_THEME,
+    Midnight = {
+        Background = Color3.fromRGB(9, 10, 20), Surface = Color3.fromRGB(16, 18, 32),
+        Surface2 = Color3.fromRGB(24, 27, 45), Surface3 = Color3.fromRGB(33, 37, 59),
+        Text = Color3.fromRGB(240, 241, 255), Muted = Color3.fromRGB(145, 151, 184),
+        Border = Color3.fromRGB(49, 54, 82), Accent = Color3.fromRGB(133, 119, 255),
+        AccentDark = Color3.fromRGB(83, 72, 180), Success = Color3.fromRGB(76, 201, 140),
+        Warning = Color3.fromRGB(245, 190, 85), Error = Color3.fromRGB(244, 102, 112),
+    },
+    Light = {
+        Background = Color3.fromRGB(235, 240, 245), Surface = Color3.fromRGB(250, 252, 255),
+        Surface2 = Color3.fromRGB(240, 244, 249), Surface3 = Color3.fromRGB(226, 233, 241),
+        Text = Color3.fromRGB(25, 34, 45), Muted = Color3.fromRGB(103, 116, 132),
+        Border = Color3.fromRGB(209, 218, 228), Accent = Color3.fromRGB(0, 151, 190),
+        AccentDark = Color3.fromRGB(0, 112, 143), Success = Color3.fromRGB(35, 157, 103),
+        Warning = Color3.fromRGB(194, 134, 28), Error = Color3.fromRGB(205, 65, 77),
+    },
+}
+
+local function merge(target, source)
+    local result = {}
+    for k, v in pairs(target or {}) do result[k] = v end
+    for k, v in pairs(source or {}) do result[k] = v end
+    return result
+end
+
+local function create(className, props, parent)
+    local object = Instance.new(className)
+    for key, value in pairs(props or {}) do
+        pcall(function() object[key] = value end)
     end
+    if parent then object.Parent = parent end
+    return object
+end
+
+local function corner(parent, radius)
+    return create("UICorner", { CornerRadius = UDim.new(0, radius or 9) }, parent)
+end
+
+local function stroke(parent, color, transparency, thickness)
+    return create("UIStroke", {
+        Color = color or DEFAULT_THEME.Border,
+        Transparency = transparency or 0,
+        Thickness = thickness or 1,
+        ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+    }, parent)
+end
+
+local function padding(parent, left, right, top, bottom)
+    return create("UIPadding", {
+        PaddingLeft = UDim.new(0, left or 0),
+        PaddingRight = UDim.new(0, right or 0),
+        PaddingTop = UDim.new(0, top or 0),
+        PaddingBottom = UDim.new(0, bottom or 0),
+    }, parent)
+end
+
+local function listLayout(parent, direction, gap, horizontalAlignment)
+    return create("UIListLayout", {
+        FillDirection = direction or Enum.FillDirection.Vertical,
+        SortOrder = Enum.SortOrder.LayoutOrder,
+        Padding = UDim.new(0, gap or 6),
+        HorizontalAlignment = horizontalAlignment or Enum.HorizontalAlignment.Left,
+    }, parent)
+end
+
+local function makeText(parent, text, size, color, font, xAlignment)
+    return create("TextLabel", {
+        BackgroundTransparency = 1,
+        Text = tostring(text or ""),
+        TextColor3 = color or DEFAULT_THEME.Text,
+        TextSize = size or 14,
+        Font = font or Enum.Font.Gotham,
+        TextXAlignment = xAlignment or Enum.TextXAlignment.Left,
+        TextYAlignment = Enum.TextYAlignment.Center,
+        TextTruncate = Enum.TextTruncate.AtEnd,
+        Size = UDim2.new(1, 0, 0, size and (size + 7) or 22),
+    }, parent)
+end
+
+local function clamp(value, minimum, maximum)
+    return math.max(minimum, math.min(maximum, value))
+end
+
+local function enumKeyName(value)
+    if typeof(value) == "EnumItem" then
+        return value.Name
+    end
+    if type(value) == "string" then
+        return value:gsub("^Enum%.KeyCode%.", "")
+    end
+    return "Unknown"
+end
+
+local function keyCodeFromName(name)
+    if typeof(name) == "EnumItem" then return name end
+    local ok, result = pcall(function() return Enum.KeyCode[tostring(name)] end)
+    if ok and result then return result end
+    return Enum.KeyCode.Unknown
+end
+
+local function colorToTable(color)
+    return { R = color.R, G = color.G, B = color.B }
+end
+
+local function tableToColor(value)
+    if typeof(value) == "Color3" then return value end
+    if type(value) == "table" and value.R and value.G and value.B then
+        return Color3.new(value.R, value.G, value.B)
+    end
+    return DEFAULT_THEME.Accent
+end
+
+local function normalizeModifiers(modifiers)
+    local result = {}
+    for _, modifier in ipairs(modifiers or {}) do
+        table.insert(result, tostring(modifier))
+    end
+    table.sort(result)
+    return result
+end
+
+local function sameModifiers(a, b)
+    a, b = normalizeModifiers(a), normalizeModifiers(b)
+    if #a ~= #b then return false end
+    for i = 1, #a do
+        if a[i] ~= b[i] then return false end
+    end
+    return true
+end
+
+function NOVA.new(options)
+    options = options or {}
+    local self = setmetatable({}, NOVA)
+    self.Options = options
+    self.Theme = merge(DEFAULT_THEME, options.Theme)
+    self.CustomThemes = {}
+    self.Connections = {}
+    self.Instances = {}
+    self.Elements = {}
+    self.Tabs = {}
+    self.Keybinds = {}
+    self.ConfigCache = {}
+    self.ConfigStore = options.ConfigStore
+    self.OnCopy = options.OnCopy
+    self.SoundIds = options.Sounds or {}
+    self.Muted = options.Muted == true
+    self.Unloaded = false
+    self.ChromaEnabled = false
+    self._chromaHue = 0
+    self._lastFps = 0
+    self._lastPing = "--"
+    self._minimized = false
+    self._windowVisible = true
+    self._activeTab = nil
+    self._searchText = ""
+    self._keybindListening = nil
+    self._notificationId = 0
+    self._layoutOrder = 0
+    self.ToggleKey = keyCodeFromName(options.ToggleKey or "RightShift")
+    self.MobileToggle = nil
+    self.Watermark = nil
+    self.KeybindOverlay = nil
+    self:_createGui()
+    self:_bindGlobalInput()
+    self:_bindResponsive()
+    self:_startPerformanceLoop()
+    return self
+end
+
+function NOVA:_connect(signal, callback)
+    local connection = signal:Connect(function(...)
+        if self.Unloaded then return end
+        local ok, err = pcall(callback, ...)
+        if not ok then warn("[NOVA UI]", err) end
+    end)
+    table.insert(self.Connections, connection)
     return connection
 end
 
-local function safeNotify(title, message, duration, kind)
-    if unloaded then return end
-    pcall(function()
-        Library:Notify(title, message, duration or 2, kind or "info")
+function NOVA:_tween(object, duration, properties, style, direction)
+    if not object or not object.Parent then return nil end
+    local tween = TweenService:Create(object, TweenInfo.new(
+        duration or 0.18,
+        style or Enum.EasingStyle.Quint,
+        direction or Enum.EasingDirection.Out
+    ), properties)
+    tween:Play()
+    return tween
+end
+
+function NOVA:_track(object)
+    table.insert(self.Instances, object)
+    return object
+end
+
+function NOVA:_sound(kind)
+    if self.Muted then return end
+    local id = self.SoundIds[kind]
+    if not id or tostring(id) == "" then return end
+    local sound = create("Sound", {
+        SoundId = tostring(id):find("rbxassetid://") and tostring(id) or ("rbxassetid://" .. tostring(id)),
+        Volume = 0.35,
+        PlaybackSpeed = 1,
+    }, self.Gui)
+    sound:Play()
+    self:_connect(sound.Ended, function() sound:Destroy() end)
+    task.delay(4, function() if sound and sound.Parent then sound:Destroy() end end)
+end
+
+function NOVA:_createGui()
+    local playerGui = LocalPlayer:WaitForChild("PlayerGui")
+    local gui = create("ScreenGui", {
+        Name = self.Options.GuiName or "NOVA_UI",
+        ResetOnSpawn = false,
+        IgnoreGuiInset = true,
+        ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+        DisplayOrder = self.Options.DisplayOrder or 50,
+    }, playerGui)
+    self.Gui = self:_track(gui)
+
+    self.Scale = create("UIScale", { Scale = 1 }, gui)
+    self.WindowFrame = create("Frame", {
+        Name = "MainWindow",
+        AnchorPoint = Vector2.new(0.5, 0.5),
+        Position = UDim2.fromScale(0.5, 0.5),
+        Size = UDim2.fromOffset(760, 520),
+        BackgroundColor3 = self.Theme.Background,
+        BorderSizePixel = 0,
+        ClipsDescendants = true,
+    }, gui)
+    corner(self.WindowFrame, 13)
+    self.WindowStroke = stroke(self.WindowFrame, self.Theme.Border, 0, 1)
+    self._normalWindowSize = self.WindowFrame.Size
+
+    self.Header = create("Frame", {
+        Name = "Header", Size = UDim2.new(1, 0, 0, 62),
+        BackgroundColor3 = self.Theme.Surface, BorderSizePixel = 0,
+    }, self.WindowFrame)
+    corner(self.Header, 13)
+    create("Frame", { Position = UDim2.new(0, 0, 1, -13), Size = UDim2.new(1, 0, 0, 13), BackgroundColor3 = self.Theme.Surface, BorderSizePixel = 0 }, self.Header)
+
+    self.Title = makeText(self.Header, self.Options.Title or "NOVA UI", 16, self.Theme.Text, Enum.Font.GothamBold)
+    self.Title.Position = UDim2.fromOffset(20, 9)
+    self.Title.Size = UDim2.new(0, 250, 0, 23)
+    self.Subtitle = makeText(self.Header, self.Options.Subtitle or "Roblox UI Library", 11, self.Theme.Muted)
+    self.Subtitle.Position = UDim2.fromOffset(20, 32)
+    self.Subtitle.Size = UDim2.new(0, 270, 0, 17)
+
+    self.SearchBox = create("TextBox", {
+        Name = "Search", PlaceholderText = "Search components...", Text = "",
+        ClearTextOnFocus = false, Size = UDim2.fromOffset(180, 32),
+        Position = UDim2.new(1, -282, 0, 15), BackgroundColor3 = self.Theme.Surface2,
+        TextColor3 = self.Theme.Text, PlaceholderColor3 = self.Theme.Muted,
+        Font = Enum.Font.Gotham, TextSize = 11, BorderSizePixel = 0,
+    }, self.Header)
+    corner(self.SearchBox, 8)
+    stroke(self.SearchBox, self.Theme.Border, 0.25)
+
+    self.MinimizeButton = self:_headerButton("—", UDim2.new(1, -88, 0, 15))
+    self.CloseButton = self:_headerButton("×", UDim2.new(1, -48, 0, 15))
+    self:_connect(self.MinimizeButton.MouseButton1Click, function() self:SetMinimized(not self._minimized) end)
+    self:_connect(self.CloseButton.MouseButton1Click, function() self:SetVisible(false) end)
+
+    self.Sidebar = create("Frame", {
+        Name = "Sidebar", Position = UDim2.fromOffset(0, 62), Size = UDim2.new(0, 174, 1, -62),
+        BackgroundColor3 = self.Theme.Surface, BorderSizePixel = 0,
+    }, self.WindowFrame)
+    self.SidebarScroll = create("ScrollingFrame", {
+        Name = "TabList", Position = UDim2.fromOffset(10, 13), Size = UDim2.new(1, -20, 1, -25),
+        BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 2,
+        ScrollBarImageColor3 = self.Theme.Accent, CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y,
+    }, self.Sidebar)
+    padding(self.SidebarScroll, 0, 0, 0, 4)
+    listLayout(self.SidebarScroll, Enum.FillDirection.Vertical, 6)
+    self.TabIndicator = create("Frame", {
+        Name = "ActivePill", Size = UDim2.new(0, 3, 0, 34), Position = UDim2.fromOffset(0, 75),
+        BackgroundColor3 = self.Theme.Accent, BorderSizePixel = 0,
+    }, self.Sidebar)
+    corner(self.TabIndicator, 3)
+
+    self.ContentArea = create("Frame", {
+        Name = "ContentArea", Position = UDim2.new(0, 174, 0, 62), Size = UDim2.new(1, -174, 1, -62),
+        BackgroundColor3 = self.Theme.Background, BorderSizePixel = 0,
+    }, self.WindowFrame)
+
+    self.ResizeGrip = create("TextButton", {
+        Name = "ResizeGrip", Text = "◢", TextSize = 14, Font = Enum.Font.GothamBold,
+        TextColor3 = self.Theme.Muted, BackgroundTransparency = 1,
+        AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, -5, 1, -3),
+        Size = UDim2.fromOffset(22, 22), AutoButtonColor = false,
+    }, self.WindowFrame)
+
+    self:_enableDragging()
+    self:_enableResizing()
+    self:_createMobileToggle()
+    self:_createWatermark()
+    self:_createKeybindOverlay()
+
+    self:_connect(self.SearchBox:GetPropertyChangedSignal("Text"), function()
+        self._searchText = string.lower(self.SearchBox.Text)
+        self:_applySearch()
     end)
 end
 
-local function setStatus(text)
-    currentStatus = tostring(text or "Ready")
-end
-
-local function getRemote(name)
-    return Remotes and Remotes:FindFirstChild(name)
-end
-
-local function fireRemote(name, ...)
-    local remote = getRemote(name)
-    if not remote then return false end
-    local args = {...}
-    local ok, err = pcall(function()
-        remote:FireServer(table.unpack(args))
-    end)
-    if not ok then
-        warn("[NOVA] Remote " .. tostring(name) .. " failed: " .. tostring(err))
-    end
-    return ok
-end
-
-local function fireClientSignal(signal, ...)
-    if not signal then return false end
-    local args = {...}
-    if typeof(firesignal) == "function" then
-        local ok = pcall(firesignal, signal, table.unpack(args))
-        if ok then return true end
-    end
-    if type(getconnections) == "function" then
-        local ok, connections = pcall(getconnections, signal)
-        if ok and type(connections) == "table" then
-            for _, connection in ipairs(connections) do
-                task.spawn(function()
-                    if connection.Function then
-                        pcall(connection.Function, table.unpack(args))
-                    end
-                end)
-            end
-            return true
-        end
-    end
-    return false
-end
-
-local function addManagedStop(callback)
-    table.insert(managedStops, callback)
-end
-
--- Toggle helper for short repeating jobs. A generation token prevents
--- overlapping loops after rapid ON/OFF changes.
-local function addLoopToggle(section, text, flag, delayValue, callback)
-    local state = false
-    local generation = 0
-    local toggleHandle
-
-    local function setState(value)
-        value = value == true
-        if state == value then return end
-        state = value
-        generation = generation + 1
-        local myGeneration = generation
-
-        if toggleHandle and toggleHandle:Get() ~= value then
-            toggleHandle:Set(value)
-        end
-
-        if value then
-            task.spawn(function()
-                while state and generation == myGeneration and not unloaded do
-                    local ok, err = pcall(callback)
-                    if not ok then
-                        warn("[NOVA Loop] " .. tostring(flag) .. ": " .. tostring(err))
-                    end
-                    task.wait(type(delayValue) == "function" and delayValue() or delayValue or LOOP_DELAY)
-                end
-            end)
-        end
-    end
-
-    toggleHandle = section:Toggle(text, {flag = flag, Default = false}, function(value)
-        setState(value)
-    end)
-
-    addManagedStop(function() setState(false) end)
-    return setState, function() return state end, toggleHandle
-end
-
--- Toggle helper for features that need a setup function and a cleanup function.
-local function addSignalToggle(section, text, flag, setup)
-    local state = false
-    local cleanupFn = nil
-    local toggleHandle
-
-    local function setState(value)
-        value = value == true
-        if state == value then return end
-        state = value
-
-        if toggleHandle and toggleHandle:Get() ~= value then
-            toggleHandle:Set(value)
-        end
-
-        if value then
-            local ok, result = pcall(setup)
-            if ok and type(result) == "function" then
-                cleanupFn = result
-            elseif not ok then
-                warn("[NOVA Feature] " .. tostring(flag) .. ": " .. tostring(result))
-                state = false
-                if toggleHandle then toggleHandle:Set(false) end
-                safeNotify("NOVA", text .. " failed to start.", 3, "error")
-            end
-        else
-            if cleanupFn then
-                pcall(cleanupFn)
-                cleanupFn = nil
-            end
-        end
-    end
-
-    toggleHandle = section:Toggle(text, {flag = flag, Default = false}, function(value)
-        setState(value)
-    end)
-
-    addManagedStop(function() setState(false) end)
-    return setState, function() return state end, toggleHandle
-end
-
-local function appendTargets(folder, output)
-    if not folder then return end
-    for _, child in ipairs(folder:GetChildren()) do
-        if child:IsA("BasePart") or child:IsA("Model") then
-            table.insert(output, child)
-        elseif child:IsA("Folder") then
-            appendTargets(child, output)
-        end
-    end
-end
-
-local function getTargetCFrame(target)
-    if not target or not target.Parent then return nil end
-    if target:IsA("BasePart") then
-        return target.CFrame
-    elseif target:IsA("Model") then
-        local ok, pivot = pcall(function()
-            return target:GetPivot()
-        end)
-        if ok then return pivot end
-    end
-    return nil
-end
-
-local function getNearestPlayer()
-    local character = LP.Character
-    local root = character and character:FindFirstChild("HumanoidRootPart")
-    if not root then return nil end
-
-    local nearest, nearestDistance = nil, math.huge
-    for _, player in ipairs(Players:GetPlayers()) do
-        if player ~= LP then
-            local otherCharacter = player.Character
-            local otherRoot = otherCharacter and otherCharacter:FindFirstChild("HumanoidRootPart")
-            local humanoid = otherCharacter and otherCharacter:FindFirstChildOfClass("Humanoid")
-            if otherRoot and humanoid and humanoid.Health > 0 then
-                local distance = (otherRoot.Position - root.Position).Magnitude
-                if distance < nearestDistance then
-                    nearest = player
-                    nearestDistance = distance
-                end
-            end
-        end
-    end
-    return nearest
-end
-
---==============================================================
--- UI SECTIONS
---==============================================================
-local MainSection = Window:Section("Main & Smart Farm", true)
-local LoopsSection = Window:Section("Auto Loops (0.1s)", false)
-local TeleportSection = Window:Section("Teleports & Float UI", false)
-local ThemeSection = Window:Section("Theme & Settings", false)
-
-MainSection:Label("NOVA UI v3.1 | Trash Titanic")
-MainSection:Paragraph("Smart automation", "Auto Farm synchronizes Auto Collect and Smart Auto Sell, then restores their previous states when stopped.", {
-    Lines = 3,
-})
-local liveStatusLabel = MainSection:Label("Status: Ready | Bag: --")
-
---==============================================================
--- SMART AUTO SELL
---==============================================================
-local setAutoCollect, getAutoCollectState
-local setAutoSell, getAutoSellState
-
-setAutoSell, getAutoSellState = addSignalToggle(
-    MainSection,
-    "Auto Sell (Smart)",
-    "AutoSellSmart",
-    function()
-        local SELL_POS = Vector3.new(202, 4, -31)
-        local TRASH_POS = Vector3.new(-65, 3, -30)
-        local RETURN_WAIT = 0.3
-        local MAX_SELL_TIME = 15
-        local CHECK_DELAY = 0.15
-        local PROMPT_RADIUS = 20
-
-        local enabled = true
-        local selling = false
-        local busy = false
-        local handledZero = false
-        local savedCF = nil
-        local sellThread = nil
-        local monitorThread = nil
-        local sub = nil
-        local textConnection = nil
-        local colorConnection = nil
-        local characterConnection = nil
-        local guiAddedConnection = nil
-        local promptAddedConnection = nil
-        local promptRemovingConnection = nil
-        local promptCache = {}
-        local heldPrompts = {}
-
-        local playerGui = LP:FindFirstChildOfClass("PlayerGui") or LP:WaitForChild("PlayerGui", 10)
-
-        local function findSub(timeout)
-            if not playerGui then return nil end
-            local gameUI = playerGui:FindFirstChild("GameUI") or playerGui:WaitForChild("GameUI", timeout or 2)
-            local stats = gameUI and (gameUI:FindFirstChild("Stats") or gameUI:WaitForChild("Stats", timeout or 2))
-            local strength = stats and (stats:FindFirstChild("Strength") or stats:WaitForChild("Strength", timeout or 2))
-            return strength and (strength:FindFirstChild("Sub") or strength:WaitForChild("Sub", timeout or 2)) or nil
-        end
-
-        local function getBagAmount()
-            if not sub or not sub.Parent then return nil end
-            local current = tostring(sub.Text):match("[Cc]apacity:%s*([%d,]+)%s*/")
-            if not current then return nil end
-            return tonumber((current:gsub(",", "")))
-        end
-
-        getCurrentBagAmount = getBagAmount
-
-        local function isRed(color)
-            return math.abs(color.R * 255 - 255) < 6
-                and math.abs(color.G * 255 - 110) < 6
-                and math.abs(color.B * 255 - 100) < 6
-        end
-
-        local function returnToOriginalPosition()
-            if not savedCF then return end
-            local character = LP.Character
-            if character then
-                pcall(function()
-                    character:PivotTo(savedCF)
-                end)
-            end
-        end
-
-        local function moveToTrash()
-            local character = LP.Character
-            local root = character and character:FindFirstChild("HumanoidRootPart")
-            if not root then return false end
-
-            if not savedCF then
-                savedCF = root.CFrame
-            end
-
-            local success, err = pcall(function()
-                character:PivotTo(CFrame.new(TRASH_POS))
-            end)
-            if success then
-                handledZero = true
-                AutoSellRuntime.busy = true
-                if not busy then
-                    task.spawn(function()
-                        task.wait(RETURN_WAIT)
-                        returnToOriginalPosition()
-                        savedCF = nil
-                        AutoSellRuntime.busy = false
-                    end)
-                end
-                return true
-            end
-            warn("[AutoSell] Trash teleport failed: " .. tostring(err))
-            return false
-        end
-
-        -- Resolve a ProximityPrompt to its nearest BasePart ancestor.
-        local function promptPart(prompt)
-            local node = prompt and prompt.Parent
-            while node and node ~= workspace do
-                if node:IsA("BasePart") then
-                    return node
-                end
-                node = node.Parent
-            end
-            return nil
-        end
-
-        local function cachePrompt(instance)
-            if not instance or not instance:IsA("ProximityPrompt") then return end
-            local part = promptPart(instance)
-            if part and (part.Position - SELL_POS).Magnitude <= PROMPT_RADIUS then
-                promptCache[instance] = part
-            end
-        end
-
-        local function releaseHeldPrompt(prompt)
-            if not heldPrompts[prompt] then return end
-            heldPrompts[prompt] = nil
-            pcall(function()
-                prompt:InputHoldEnd()
-            end)
-        end
-
-        local function activatePrompt(prompt)
-            if not prompt or not prompt.Parent or not prompt.Enabled then return end
-            if type(fireproximityprompt) == "function" then
-                pcall(fireproximityprompt, prompt)
-                return
-            end
-
-            if heldPrompts[prompt] then return end
-            heldPrompts[prompt] = true
-            pcall(function()
-                prompt:InputHoldBegin()
-            end)
-            local holdTime = math.max(tonumber(prompt.HoldDuration) or 0, 0.05)
-            task.delay(holdTime, function()
-                releaseHeldPrompt(prompt)
-            end)
-        end
-
-        -- One initial scan when Auto Sell starts. Runtime ticks never scan the full map.
-        for _, instance in ipairs(workspace:GetDescendants()) do
-            cachePrompt(instance)
-        end
-        promptAddedConnection = workspace.DescendantAdded:Connect(cachePrompt)
-        promptRemovingConnection = workspace.DescendantRemoving:Connect(function(instance)
-            promptCache[instance] = nil
-            heldPrompts[instance] = nil
-        end)
-
-        local sellRemotes = {}
-        for _, name in ipairs({"SellTrash", "Sell", "DepositTrash"}) do
-            local remote = getRemote(name)
-            if remote and remote:IsA("RemoteEvent") then
-                table.insert(sellRemotes, remote)
-            end
-        end
-
-        local function doSellTick()
-            for prompt, part in pairs(promptCache) do
-                if prompt.Parent and prompt.Enabled and part and part.Parent
-                    and (part.Position - SELL_POS).Magnitude <= PROMPT_RADIUS then
-                    activatePrompt(prompt)
-                else
-                    if not prompt.Parent then
-                        promptCache[prompt] = nil
-                    end
-                end
-            end
-
-            for _, remote in ipairs(sellRemotes) do
-                pcall(function()
-                    remote:FireServer()
-                end)
-            end
-        end
-
-        local checkState
-        local function startSelling()
-            if busy or not enabled then return end
-            local amount = getBagAmount()
-            if amount == nil or amount == 0 then return end
-
-            local character = LP.Character
-            local root = character and character:FindFirstChild("HumanoidRootPart")
-            if not root then return end
-
-            busy = true
-            selling = true
-            AutoSellRuntime.busy = true
-            savedCF = root.CFrame
-            setStatus("Selling trash...")
-
-            pcall(function()
-                character:PivotTo(CFrame.new(SELL_POS))
-            end)
-
-            sellThread = task.spawn(function()
-                local startTime = os.clock()
-                while selling and enabled do
-                    local amountNow = getBagAmount()
-                    if amountNow == 0 then
-                        setStatus("Bag empty | returning...")
-                        moveToTrash()
-                        selling = false
-                        break
-                    end
-                    if os.clock() - startTime >= MAX_SELL_TIME then
-                        setStatus("Auto Sell timeout")
-                        selling = false
-                        break
-                    end
-                    pcall(doSellTick)
-                    task.wait(CHECK_DELAY)
-                end
-
-                task.wait(RETURN_WAIT)
-                returnToOriginalPosition()
-                savedCF = nil
-                selling = false
-                busy = false
-                AutoSellRuntime.busy = false
-                sellThread = nil
-                if enabled then setStatus("Auto Sell ready") end
-            end)
-        end
-
-        checkState = function()
-            if not enabled then return end
-            local amount = getBagAmount()
-            if amount == nil then return end
-
-            if amount == 0 then
-                if not handledZero and not busy then
-                    moveToTrash()
-                end
-            else
-                handledZero = false
-                if sub and isRed(sub.TextColor3) and not busy then
-                    startSelling()
-                end
-            end
-        end
-
-        local function bindSub()
-            if not enabled then return end
-            local candidate = findSub(2)
-            if not candidate or candidate == sub then return end
-
-            if textConnection then textConnection:Disconnect() textConnection = nil end
-            if colorConnection then colorConnection:Disconnect() colorConnection = nil end
-            sub = candidate
-            textConnection = sub:GetPropertyChangedSignal("Text"):Connect(function()
-                if checkState then checkState() end
-            end)
-            colorConnection = sub:GetPropertyChangedSignal("TextColor3"):Connect(function()
-                if checkState then checkState() end
-            end)
-            checkState()
-            setStatus("Auto Sell monitoring")
-        end
-
-        bindSub()
-        characterConnection = LP.CharacterAdded:Connect(function()
-            task.delay(1, bindSub)
-        end)
-        if playerGui then
-            guiAddedConnection = playerGui.DescendantAdded:Connect(function(instance)
-                if instance.Name == "Sub" then
-                    task.delay(0.25, bindSub)
-                end
-            end)
-        end
-
-        -- Low-cost recovery watcher: rebinds only when the UI path was replaced.
-        monitorThread = task.spawn(function()
-            while enabled do
-                if not sub or not sub.Parent then
-                    bindSub()
-                end
-                task.wait(1)
-            end
-        end)
-
-        checkState()
-        safeNotify("Auto Sell", "Smart Auto Sell enabled.", 2, "success")
-
-        return function()
-            enabled = false
-            selling = false
-            if textConnection then textConnection:Disconnect() end
-            if colorConnection then colorConnection:Disconnect() end
-            if characterConnection then characterConnection:Disconnect() end
-            if guiAddedConnection then guiAddedConnection:Disconnect() end
-            if promptAddedConnection then promptAddedConnection:Disconnect() end
-            if promptRemovingConnection then promptRemovingConnection:Disconnect() end
-            if monitorThread then pcall(task.cancel, monitorThread) end
-            if sellThread then pcall(task.cancel, sellThread) end
-            for prompt in pairs(heldPrompts) do
-                releaseHeldPrompt(prompt)
-            end
-            returnToOriginalPosition()
-            table.clear(promptCache)
-            table.clear(heldPrompts)
-            savedCF = nil
-            busy = false
-            AutoSellRuntime.busy = false
-            getCurrentBagAmount = nil
-            setStatus("Auto Sell disabled")
-            if not unloaded then safeNotify("Auto Sell", "Smart Auto Sell disabled.", 2, "warning") end
-        end
-    end
-)
-
---==============================================================
--- MAIN: SMART AUTO FARM + ANTI KNOCKBACK + QUICK ACTIONS
---==============================================================
-local farmSpeedSlider = MainSection:Slider("Auto Farm Delay", {
-    flag = "AutoFarmDelay",
-    Min = 0.05,
-    Max = 0.5,
-    Default = 0.18,
-    Precise = true,
-    Step = 0.01,
-    Suffix = "s",
-}, function(value)
-    farmDelay = value
-end)
-
-local setAutoFarm, getAutoFarmState = addSignalToggle(
-    MainSection,
-    "Auto Farm (Blocks + Steps)",
-    "AutoFarmBlocksSteps",
-    function()
-        local CLIENT_PILE = workspace:WaitForChild("ClientPile", 10)
-        if not CLIENT_PILE then
-            error("workspace.ClientPile not found")
-        end
-        local BLOCKS = CLIENT_PILE:WaitForChild("Blocks", 10)
-        local STEPS = CLIENT_PILE:WaitForChild("Steps", 10)
-        if not BLOCKS or not STEPS then
-            error("ClientPile.Blocks or ClientPile.Steps not found")
-        end
-
-        local character = LP.Character
-        local root = character and character:FindFirstChild("HumanoidRootPart")
-        if not root then
-            error("Character is not ready")
-        end
-
-        local farmStartCF = root.CFrame
-        local collectWasEnabled = getAutoCollectState and getAutoCollectState() or false
-        local sellWasEnabled = getAutoSellState and getAutoSellState() or false
-
-        if setAutoCollect then setAutoCollect(true) end
-        if setAutoSell then setAutoSell(true) end
-
-        local running = true
-        local farmThread = task.spawn(function()
-            task.wait(0.5)
-            while running do
-                if AutoSellRuntime.busy then
-                    setStatus("Auto Farm paused | Auto Sell running")
-                    repeat task.wait(0.1) until not running or not AutoSellRuntime.busy
-                end
-                if not running then break end
-
-                local targets = {}
-                appendTargets(BLOCKS, targets)
-                appendTargets(STEPS, targets)
-
-                if #targets == 0 then
-                    setStatus("Waiting for Blocks / Steps...")
-                    task.wait(0.4)
-                else
-                    for _, target in ipairs(targets) do
-                        if not running then break end
-                        while running and AutoSellRuntime.busy do
-                            task.wait(0.1)
-                        end
-                        if not running then break end
-
-                        if target.Parent and target:IsDescendantOf(workspace) then
-                            local targetCF = getTargetCFrame(target)
-                            local currentCharacter = LP.Character
-                            if targetCF and currentCharacter and currentCharacter:FindFirstChild("HumanoidRootPart") then
-                                pcall(function()
-                                    currentCharacter:PivotTo(targetCF + Vector3.new(0, 3.5, 0))
-                                end)
-                                setStatus("Farming Blocks + Steps...")
-                                task.wait(farmDelay)
-                            end
-                        end
-                    end
-                end
-            end
-        end)
-
-        setStatus("Auto Farm starting...")
-        safeNotify("Auto Farm", "Auto Collect + Auto Sell synchronized.", 2, "success")
-
-        return function()
-            running = false
-            if farmThread then
-                -- The loop checks `running` after its current short wait.
-                farmThread = nil
-            end
-            if setAutoSell and getAutoSellState() ~= sellWasEnabled then
-                setAutoSell(sellWasEnabled)
-            end
-            if setAutoCollect and getAutoCollectState() ~= collectWasEnabled then
-                setAutoCollect(collectWasEnabled)
-            end
-            local currentCharacter = LP.Character
-            if currentCharacter and farmStartCF then
-                pcall(function()
-                    currentCharacter:PivotTo(farmStartCF)
-                end)
-            end
-            setStatus("Auto Farm stopped")
-            if not unloaded then safeNotify("Auto Farm", "Previous toggle states restored.", 2, "warning") end
-        end
-    end
-)
-
--- Anti Knockback: follows the supplied original client-side approach.
-local setAntiKnockback = addSignalToggle(
-    MainSection,
-    "Anti Knockback",
-    "AntiKnockback",
-    function()
-        local running = true
-        local disabledConnections = {}
-        local lastRemoteScan = 0
-        local trackedRoot = nil
-        local lastHorizontalVelocity = nil
-
-        local function disableKnockbackListeners()
-            if type(getconnections) ~= "function" then return end
-            local remote = getRemote("Knockback")
-            if not remote or not remote:IsA("RemoteEvent") then return end
-            local ok, connections = pcall(getconnections, remote.OnClientEvent)
-            if not ok or type(connections) ~= "table" then return end
-
-            for _, connection in ipairs(connections) do
-                if not disabledConnections[connection] then
-                    local wasEnabled = true
-                    pcall(function()
-                        if connection.Enabled == false then wasEnabled = false end
-                    end)
-                    if wasEnabled then
-                        local disabled = pcall(function() connection:Disable() end)
-                        if disabled then disabledConnections[connection] = true end
-                    end
-                end
-            end
-        end
-
-        local function horizontal(vector)
-            return Vector3.new(vector.X, 0, vector.Z)
-        end
-
-        local heartbeatConnection = RunService.Heartbeat:Connect(function()
-            if not running then return end
-            local now = os.clock()
-            if now - lastRemoteScan >= 0.35 then
-                lastRemoteScan = now
-                disableKnockbackListeners()
-            end
-
-            local character = LP.Character
-            local root = character and character:FindFirstChild("HumanoidRootPart")
-            local humanoid = character and character:FindFirstChildOfClass("Humanoid")
-            if not root or not humanoid or humanoid.Health <= 0 then
-                trackedRoot = nil
-                lastHorizontalVelocity = nil
-                return
-            end
-
-            local currentHorizontal = horizontal(root.AssemblyLinearVelocity)
-            if trackedRoot ~= root or not lastHorizontalVelocity then
-                trackedRoot = root
-                lastHorizontalVelocity = currentHorizontal
-                return
-            end
-
-            local impulseThreshold = math.max(24, humanoid.WalkSpeed * 1.4)
-            local currentSpeedThreshold = math.max(27, humanoid.WalkSpeed * 1.5)
-            local suddenChange = (currentHorizontal - lastHorizontalVelocity).Magnitude
-            if suddenChange >= impulseThreshold and currentHorizontal.Magnitude >= currentSpeedThreshold then
-                local currentVelocity = root.AssemblyLinearVelocity
-                root.AssemblyLinearVelocity = Vector3.new(
-                    lastHorizontalVelocity.X,
-                    currentVelocity.Y,
-                    lastHorizontalVelocity.Z
-                )
-            else
-                lastHorizontalVelocity = currentHorizontal
-            end
-        end)
-
-        local characterConnection = LP.CharacterAdded:Connect(function()
-            trackedRoot = nil
-            lastHorizontalVelocity = nil
-        end)
-        disableKnockbackListeners()
-        safeNotify("Anti Knockback", "Protection enabled.", 2, "success")
-
-        return function()
-            running = false
-            heartbeatConnection:Disconnect()
-            characterConnection:Disconnect()
-            for connection in pairs(disabledConnections) do
-                pcall(function() connection:Enable() end)
-            end
-            table.clear(disabledConnections)
-            trackedRoot = nil
-            lastHorizontalVelocity = nil
-            if not unloaded then safeNotify("Anti Knockback", "Protection disabled.", 2, "info") end
-        end
-    end
-)
-
--- Quick-action inputs; these values are read when buttons are pressed.
-MainSection:Separator("Quick Actions")
-MainSection:Box("Vehicle ID", {
-    flag = "VehicleID",
-    Type = "number",
-    Default = 1,
-    Min = 1,
-    Max = 99,
-    Placeholder = "Vehicle number",
-}, function(value)
-    vehicleId = tonumber(value) or 1
-end)
-MainSection:Box("Gift Chest ID", {
-    flag = "GiftChestID",
-    Type = "number",
-    Default = 52,
-    Min = 1,
-    Max = 9999,
-    Placeholder = "Chest ID",
-}, function(value)
-    giftChestId = tonumber(value) or 52
-end)
-
-MainSection:Button("Buy Vehicle", function()
-    fireRemote("VehicleRequest", "Buy", vehicleId)
-    safeNotify("Vehicle", "Buy request sent for vehicle " .. tostring(vehicleId), 2, "info")
-end)
-MainSection:Button("Fuel Vehicle", function()
-    fireRemote("VehicleRequest", "Fuel", vehicleId, 2)
-    safeNotify("Vehicle", "Fuel request sent for vehicle " .. tostring(vehicleId), 2, "info")
-end)
-MainSection:Button("Open Gift Chest", function()
-    fireRemote("GiftChestRequest", "Open", giftChestId)
-    safeNotify("Gift Chest", "Open request sent for chest " .. tostring(giftChestId), 2, "success")
-end)
-
---==============================================================
--- AUTO LOOPS (0.1s DEFAULT)
---==============================================================
-LoopsSection:Separator("Trash & Upgrades")
-
-setAutoCollect, getAutoCollectState = addLoopToggle(
-    LoopsSection,
-    "Auto Collect Trash",
-    "AutoCollectTrash",
-    LOOP_DELAY,
-    function()
-        fireRemote("CollectTrash", 487)
-    end
-)
-
-addLoopToggle(LoopsSection, "Auto Deposit Trash", "AutoDepositTrash", LOOP_DELAY, function()
-    fireRemote("DepositTrash")
-end)
-
-addLoopToggle(LoopsSection, "Auto Buy Power", "AutoBuyPower", LOOP_DELAY, function()
-    fireRemote("PurchaseUpgrade", "Power")
-end)
-
-LoopsSection:Separator("Pets Automation")
-local eggDropdown = LoopsSection:Dropdown("Egg Type", {
-    flag = "EggType",
-    list = {"Basic", "Rare", "Epic", "Legendary"},
-    Type = "Normal",
-    Default = "Basic",
-    MaxVisible = 4,
-}, function(value)
-    eggType = value
-end)
-
-addLoopToggle(LoopsSection, "Auto Hatch Selected Egg", "AutoHatchEgg", LOOP_DELAY, function()
-    fireRemote("PetRequest", "Hatch", eggType, 1)
-end)
-
-addLoopToggle(LoopsSection, "Auto Equip Best", "AutoEquipBest", LOOP_DELAY, function()
-    fireRemote("PetRequest", "EquipBest")
-end)
-
-addLoopToggle(LoopsSection, "Auto Evolve All", "AutoEvolveAll", LOOP_DELAY, function()
-    fireRemote("PetRequest", "EvolveAll")
-end)
-
-LoopsSection:Separator("Player / Combat / Quests")
-local playerOptions = {"Nearest"}
-for _, player in ipairs(Players:GetPlayers()) do
-    if player ~= LP then table.insert(playerOptions, player.Name) end
-end
-local playerDropdown = LoopsSection:Dropdown("Shove Target", {
-    flag = "ShoveTarget",
-    list = playerOptions,
-    Type = "Normal",
-    Default = "Nearest",
-    MaxVisible = 5,
-}, function(value)
-    selectedShoveTarget = value
-end)
-
-local function refreshPlayerOptions()
-    if not playerDropdown then return end
-    local options = {"Nearest"}
-    for _, player in ipairs(Players:GetPlayers()) do
-        if player ~= LP then
-            table.insert(options, player.Name)
-        end
-    end
-    table.sort(options, function(a, b)
-        if a == "Nearest" then return true end
-        if b == "Nearest" then return false end
-        return a:lower() < b:lower()
-    end)
-    playerDropdown:SetOptions(options)
-    if not table.find(options, selectedShoveTarget) then
-        selectedShoveTarget = "Nearest"
-        playerDropdown:Set("Nearest")
-    end
-end
-
-trackConnection(Players.PlayerAdded:Connect(refreshPlayerOptions))
-trackConnection(Players.PlayerRemoving:Connect(refreshPlayerOptions))
-
-local function resolveShoveTarget()
-    if selectedShoveTarget == "Nearest" then
-        return getNearestPlayer()
-    end
-    for _, player in ipairs(Players:GetPlayers()) do
-        if player ~= LP and player.Name == selectedShoveTarget then
-            return player
-        end
-    end
-    return nil
-end
-
-addLoopToggle(LoopsSection, "Auto Shove Selected Player", "AutoShovePlayer", LOOP_DELAY, function()
-    local target = resolveShoveTarget()
-    if target then
-        fireRemote("PvpRequest", "Shove", target)
-    end
-end)
-
-addLoopToggle(LoopsSection, "Auto Hit Boss", "AutoHitBoss", LOOP_DELAY, function()
-    fireRemote("BossRequest", "Hit")
-end)
-
-addLoopToggle(LoopsSection, "Auto Cave Quest Start", "AutoCaveQuest", LOOP_DELAY, function()
-    fireRemote("CaveQuestRequest", "Start")
-end)
-
-LoopsSection:Separator("Client Signals")
-addLoopToggle(LoopsSection, "Auto Notify Strength", "AutoNotifyStrength", LOOP_DELAY, function()
-    local notify = getRemote("Notify")
-    fireClientSignal(notify and notify.OnClientEvent,
-        "TrainRep",
-        {Gain = 2.75, Total = 1469.65, Multiplier = 2.75, Stat = "Strength", Type = "Strength"}
-    )
-end)
-
-addLoopToggle(LoopsSection, "Auto Notify Oasis", "AutoNotifyOasis", LOOP_DELAY, function()
-    local notify = getRemote("Notify")
-    fireClientSignal(notify and notify.OnClientEvent,
-        "OasisRep",
-        {Gain = 4, Pool = 2, Strength = 5.75, At = 2022.6498,
-            YouSpeed = 1.25, Speed = 5, Gym = 2, Theme = 1, YouStrength = 1.4375}
-    )
-end)
-
-LoopsSection:Separator("Session")
-addSignalToggle(LoopsSection, "Anti-AFK", "AntiAFK", function()
-    local idleConnection = LP.Idled:Connect(function()
-        pcall(function()
-            VirtualUser:CaptureController()
-            VirtualUser:ClickButton2(Vector2.new(0, 0))
-        end)
-    end)
-    safeNotify("Anti-AFK", "Idle prevention enabled.", 2, "success")
-    return function()
-        idleConnection:Disconnect()
-        if not unloaded then safeNotify("Anti-AFK", "Idle prevention disabled.", 2, "warning") end
-    end
-end)
-
---==============================================================
--- FLOATING TELEPORT BUTTONS
---==============================================================
-local floatGui = Instance.new("ScreenGui")
-floatGui.Name = "NOVA_TrashTitanic_Float"
-floatGui.ResetOnSpawn = false
-floatGui.IgnoreGuiInset = true
-floatGui.DisplayOrder = 900
-floatGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-floatGui.Parent = PlayerGui
-
-local function makeFloatButton(label, screenPosition, worldPosition, accentColor)
-    local button = Instance.new("TextButton")
-    button.Name = "Float_" .. label:gsub("%W", "")
-    button.Size = UDim2.fromOffset(92, 38)
-    button.Position = screenPosition
-    button.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
-    button.Text = label
-    button.TextColor3 = Color3.fromRGB(245, 250, 255)
-    button.Font = Enum.Font.GothamSemibold
-    button.TextSize = 12
-    button.BorderSizePixel = 0
-    button.AutoButtonColor = false
-    button.Parent = floatGui
-
-    local buttonCorner = Instance.new("UICorner")
-    buttonCorner.CornerRadius = UDim.new(0, 8)
-    buttonCorner.Parent = button
-
-    local stroke = Instance.new("UIStroke")
-    stroke.Color = accentColor
-    stroke.Thickness = 1.3
-    stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-    stroke.Parent = button
-
-    local dragging = false
-    local moved = false
-    local dragInput = nil
-    local dragStart = nil
-    local startPosition = nil
-
-    trackConnection(button.InputBegan:Connect(function(input)
-        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-            dragging = true
-            moved = false
-            dragInput = input
-            dragStart = input.Position
-            startPosition = button.Position
-        end
-    end))
-
-    trackConnection(button.InputChanged:Connect(function(input)
-        if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
-            dragInput = input
-        end
-    end))
-
-    trackConnection(UIS.InputChanged:Connect(function(input)
-        if dragging and (input == dragInput or input.UserInputType == Enum.UserInputType.Touch) then
-            local delta = input.Position - dragStart
-            if delta.Magnitude > 5 then moved = true end
-            button.Position = UDim2.new(
-                startPosition.X.Scale, startPosition.X.Offset + delta.X,
-                startPosition.Y.Scale, startPosition.Y.Offset + delta.Y
-            )
-        end
-    end))
-
-    trackConnection(UIS.InputEnded:Connect(function(input)
-        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-            dragging = false
-        end
-    end))
-
-    button.Activated:Connect(function()
-        if dragging or moved then
-            moved = false
-            return
-        end
-        local character = LP.Character
-        if character then
-            local ok = pcall(function()
-                character:PivotTo(CFrame.new(worldPosition))
-            end)
-            if ok then
-                local oldColor = stroke.Color
-                stroke.Color = Color3.fromRGB(64, 214, 140)
-                task.delay(0.25, function()
-                    if stroke and stroke.Parent then stroke.Color = oldColor end
-                end)
-            end
-        end
-    end)
-
+function NOVA:_headerButton(text, position)
+    local button = create("TextButton", {
+        Text = text, TextSize = 19, Font = Enum.Font.GothamMedium,
+        TextColor3 = self.Theme.Muted, BackgroundColor3 = self.Theme.Surface2,
+        BorderSizePixel = 0, Position = position, Size = UDim2.fromOffset(32, 32),
+        AutoButtonColor = false,
+    }, self.Header)
+    corner(button, 8)
+    self:_connect(button.MouseEnter, function() self:_tween(button, 0.12, { BackgroundColor3 = self.Theme.Surface3, TextColor3 = self.Theme.Text }) self:_sound("Hover") end)
+    self:_connect(button.MouseLeave, function() self:_tween(button, 0.12, { BackgroundColor3 = self.Theme.Surface2, TextColor3 = self.Theme.Muted }) end)
     return button
 end
 
-makeFloatButton("Sell", UDim2.new(1, -108, 0.5, -46), Vector3.new(202, 4, -31), Color3.fromRGB(0, 208, 255))
-makeFloatButton("Trash", UDim2.new(1, -108, 0.5, 4), Vector3.new(-65, 3, -30), Color3.fromRGB(255, 157, 72))
-
-TeleportSection:Toggle("Show Floating Buttons", {flag = "ShowFloatBtns", Default = true}, function(state)
-    floatGui.Enabled = state
-end)
-
-TeleportSection:Button("Teleport to Sell", function()
-    local character = LP.Character
-    if character then pcall(function() character:PivotTo(CFrame.new(202, 4, -31)) end) end
-end)
-
-TeleportSection:Button("Teleport to Trash", function()
-    local character = LP.Character
-    if character then pcall(function() character:PivotTo(CFrame.new(-65, 3, -30)) end) end
-end)
-
---==============================================================
--- THEME / SETTINGS
---==============================================================
-ThemeSection:Dropdown("Accent Preset", {
-    flag = "ThemePreset",
-    list = {"Cyan", "Sky", "Blue", "Purple", "Pink", "Red", "Orange", "Green", "White"},
-    Type = "Normal",
-    Default = "Cyan",
-    MaxVisible = 5,
-}, function(presetName)
-    Library:SetPreset(presetName)
-end)
-
-ThemeSection:ColorPicker("Custom Accent Color", {
-    flag = "CustomAccent",
-    Default = Library:GetAccentColor(),
-    Opacity = 1,
-}, function(color)
-    Library:SetAccentColor(color)
-end)
-
-ThemeSection:Button("Reset Accent to Cyan", function()
-    Library:ResetAccent()
-    safeNotify("Theme", "Accent reset to Cyan.", 2, "success")
-end)
-
-ThemeSection:Bind("Toggle UI Visibility", {
-    flag = "ToggleUIKey",
-    Default = "RightShift",
-    Mode = "Toggle",
-}, function()
-    if Window and Window.Toggle then Window:Toggle() end
-end)
-
-ThemeSection:Button("Unload NOVA", function()
-    if Window and Window.Destroy then
-        Window:Destroy()
-    elseif Library and Library.Destroy then
-        Library:Destroy()
-    end
-end)
-
---==============================================================
--- LIVE STATUS + PLAYER LIST REFRESH
---==============================================================
-local statusThread = task.spawn(function()
-    while not unloaded do
-        local amount = nil
-        if getCurrentBagAmount then
-            local ok, result = pcall(getCurrentBagAmount)
-            if ok then amount = result end
+function NOVA:_enableDragging()
+    local dragging = false
+    local dragStart, startPosition
+    self:_connect(self.Header.InputBegan, function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            dragging = true
+            dragStart = input.Position
+            startPosition = self.WindowFrame.Position
+            local endConnection
+            endConnection = input.Changed:Connect(function()
+                if input.UserInputState == Enum.UserInputState.End then
+                    dragging = false
+                    if endConnection then endConnection:Disconnect() end
+                end
+            end)
+            table.insert(self.Connections, endConnection)
         end
-        currentBagAmount = amount ~= nil and tostring(amount) or "--"
-        if liveStatusLabel and liveStatusLabel.Set then
+    end)
+    self:_connect(UserInputService.InputChanged, function(input)
+        if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+            local delta = (input.Position - dragStart) / math.max(self.Scale.Scale, 0.01)
+            self.WindowFrame.Position = UDim2.new(startPosition.X.Scale, startPosition.X.Offset + delta.X, startPosition.Y.Scale, startPosition.Y.Offset + delta.Y)
+        end
+    end)
+end
+
+function NOVA:_enableResizing()
+    local resizing = false
+    local startPoint, startSize
+    self:_connect(self.ResizeGrip.InputBegan, function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            resizing = true
+            startPoint = input.Position
+            startSize = self.WindowFrame.Size
+            local endConnection
+            endConnection = input.Changed:Connect(function()
+                if input.UserInputState == Enum.UserInputState.End then
+                    resizing = false
+                    if endConnection then endConnection:Disconnect() end
+                end
+            end)
+            table.insert(self.Connections, endConnection)
+        end
+    end)
+    self:_connect(UserInputService.InputChanged, function(input)
+        if resizing and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+            local delta = input.Position - startPoint
+            local scale = self.Scale.Scale
+            local viewport = workspace.CurrentCamera and workspace.CurrentCamera.ViewportSize or Vector2.new(1280, 720)
+            local minWidth = self._compact and 300 or (self.Options.MinWidth or 560)
+            local minHeight = self._compact and 340 or (self.Options.MinHeight or 360)
+            local maxWidth = math.min(self.Options.MaxWidth or 1040, viewport.X - 24)
+            local maxHeight = math.min(self.Options.MaxHeight or 820, viewport.Y - 80)
+            local width = clamp(startSize.X.Offset + delta.X / scale, minWidth, math.max(minWidth, maxWidth))
+            local height = clamp(startSize.Y.Offset + delta.Y / scale, minHeight, math.max(minHeight, maxHeight))
+            self.WindowFrame.Size = UDim2.fromOffset(width, height)
+            self._normalWindowSize = self.WindowFrame.Size
+            if self._compact then self._compactWindowSize = self.WindowFrame.Size end
+        end
+    end)
+end
+
+function NOVA:_bindResponsive()
+    self._desktopWindowSize = UDim2.fromOffset(760, 520)
+    self._compact = false
+    local function update()
+        local camera = workspace.CurrentCamera
+        if not camera then return end
+        local viewport = camera.ViewportSize
+        local compact = viewport.X < 700
+        self.Scale.Scale = 1
+        if compact then
+            if not self._compact then
+                self._desktopWindowSize = self.WindowFrame.Size
+                self._compactWindowSize = nil
+            end
+            self._compact = true
+            local preferred = self._compactWindowSize or self._desktopWindowSize or UDim2.fromOffset(760, 520)
+            local width = math.max(300, math.min(preferred.X.Offset, viewport.X - 24))
+            local height = math.max(340, math.min(preferred.Y.Offset, viewport.Y - 96))
+            self.WindowFrame.Size = UDim2.fromOffset(width, height)
+            local sideWidth = math.floor(clamp(width * 0.32, 112, 132))
+            self.Sidebar.Size = UDim2.new(0, sideWidth, 1, -62)
+            self.ContentArea.Position = UDim2.new(0, sideWidth, 0, 62)
+            self.ContentArea.Size = UDim2.new(1, -sideWidth, 1, -62)
+            local searchWidth = math.floor(clamp(width - 255, 60, 110))
+            self.SearchBox.Size = UDim2.fromOffset(searchWidth, 32)
+            self.SearchBox.Position = UDim2.new(1, -(searchWidth + 101), 0, 15)
+            self.Title.Size = UDim2.new(0, 112, 0, 23)
+            self.Subtitle.Size = UDim2.new(0, 118, 0, 17)
+        else
+            if self._compact then
+                local restore = self._compactWindowSize or self._desktopWindowSize or UDim2.fromOffset(760, 520)
+                self.WindowFrame.Size = restore
+            end
+            self._compact = false
+            self.Sidebar.Size = UDim2.new(0, 174, 1, -62)
+            self.ContentArea.Position = UDim2.new(0, 174, 0, 62)
+            self.ContentArea.Size = UDim2.new(1, -174, 1, -62)
+            self.SearchBox.Size = UDim2.fromOffset(180, 32)
+            self.SearchBox.Position = UDim2.new(1, -282, 0, 15)
+            self.Title.Size = UDim2.new(0, 250, 0, 23)
+            self.Subtitle.Size = UDim2.new(0, 270, 0, 17)
+        end
+        self.WindowFrame.Position = UDim2.fromScale(0.5, 0.5)
+    end
+    if workspace.CurrentCamera then
+        self:_connect(workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"), update)
+    end
+    self:_connect(workspace:GetPropertyChangedSignal("CurrentCamera"), function()
+        local camera = workspace.CurrentCamera
+        if camera then self:_connect(camera:GetPropertyChangedSignal("ViewportSize"), update) end
+        update()
+    end)
+    update()
+end
+
+function NOVA:_createMobileToggle()
+    local button = create("TextButton", {
+        Name = "MobileToggle", Text = "N", TextColor3 = Color3.new(1, 1, 1),
+        TextSize = 17, Font = Enum.Font.GothamBold, Size = UDim2.fromOffset(48, 48),
+        Position = UDim2.new(1, -68, 0.5, -24), BackgroundColor3 = self.Theme.AccentDark,
+        BorderSizePixel = 0, Visible = UserInputService.TouchEnabled,
+        AutoButtonColor = false, ZIndex = 80,
+    }, self.Gui)
+    corner(button, 16)
+    stroke(button, self.Theme.Accent, 0.12, 1.3)
+    self.MobileToggle = button
+    local dragging, dragMoved, dragStart, startPos = false, false, nil, nil
+    self:_connect(button.Activated, function()
+        if dragMoved then dragMoved = false; return end
+        self:SetVisible(not self._windowVisible)
+    end)
+    self:_connect(button.InputBegan, function(input)
+        if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then
+            dragging, dragMoved, dragStart, startPos = true, false, input.Position, button.Position
+        end
+    end)
+    self:_connect(UserInputService.InputChanged, function(input)
+        if dragging and (input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseMovement) then
+            local delta = input.Position - dragStart
+            if delta.Magnitude > 5 then dragMoved = true end
+            button.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
+        end
+    end)
+    self:_connect(UserInputService.InputEnded, function(input)
+        if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then dragging = false end
+    end)
+end
+
+function NOVA:_createWatermark()
+    local frame = create("Frame", {
+        Name = "Watermark", AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 12),
+        Size = UDim2.fromOffset(285, 34), BackgroundColor3 = self.Theme.Surface,
+        BorderSizePixel = 0, ZIndex = 60,
+    }, self.Gui)
+    corner(frame, 9)
+    stroke(frame, self.Theme.Border, 0, 1)
+    local label = makeText(frame, "NOVA  •  FPS: --  •  Ping: --", 11, self.Theme.Text, Enum.Font.GothamMedium, Enum.TextXAlignment.Center)
+    label.Size = UDim2.new(1, -16, 1, 0)
+    label.Position = UDim2.fromOffset(8, 0)
+    label.ZIndex = 61
+    self.Watermark = { Frame = frame, Label = label }
+    self:_makeDraggable(frame)
+end
+
+function NOVA:_createKeybindOverlay()
+    local frame = create("Frame", {
+        Name = "KeybindList", Position = UDim2.new(0, 14, 0.42, 0), Size = UDim2.fromOffset(190, 44),
+        BackgroundColor3 = self.Theme.Surface, BorderSizePixel = 0, ZIndex = 60,
+    }, self.Gui)
+    corner(frame, 9)
+    stroke(frame, self.Theme.Border, 0, 1)
+    local title = makeText(frame, "ACTIVE KEYBINDS", 10, self.Theme.Muted, Enum.Font.GothamBold)
+    title.Position = UDim2.fromOffset(11, 7)
+    title.Size = UDim2.new(1, -22, 0, 15)
+    title.ZIndex = 61
+    local list = create("Frame", { Name = "Rows", Position = UDim2.fromOffset(9, 27), Size = UDim2.new(1, -18, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1 }, frame)
+    listLayout(list, Enum.FillDirection.Vertical, 4)
+    self.KeybindOverlay = { Frame = frame, Title = title, List = list, Rows = {} }
+    self:_makeDraggable(frame)
+    self:_refreshKeybindOverlay()
+end
+
+function NOVA:_makeDraggable(frame)
+    local dragging, dragStart, startPos = false, nil, nil
+    self:_connect(frame.InputBegan, function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            dragging, dragStart, startPos = true, input.Position, frame.Position
+        end
+    end)
+    self:_connect(UserInputService.InputChanged, function(input)
+        if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+            local delta = input.Position - dragStart
+            frame.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
+        end
+    end)
+    self:_connect(UserInputService.InputEnded, function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then dragging = false end
+    end)
+end
+
+function NOVA:_refreshKeybindOverlay()
+    if not self.KeybindOverlay then return end
+    for _, row in ipairs(self.KeybindOverlay.Rows) do if row and row.Parent then row:Destroy() end end
+    self.KeybindOverlay.Rows = {}
+    local count = 0
+    for _, bind in ipairs(self.Keybinds) do
+        if bind.Active and bind.Options.ShowInList ~= false then
+            count += 1
+            local row = create("Frame", { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 19), ZIndex = 61 }, self.KeybindOverlay.List)
+            local pulse = create("Frame", { Size = UDim2.new(1, 0, 1, 0), BackgroundColor3 = self.Theme.Accent, BackgroundTransparency = 0.82, BorderSizePixel = 0, ZIndex = 61 }, row)
+            corner(pulse, 5)
+            self:_tween(pulse, 0.4, { BackgroundTransparency = 1 })
+            local name = makeText(row, bind.Options.Title or "Keybind", 10, self.Theme.Text)
+            name.Size = UDim2.new(1, -56, 1, 0)
+            name.ZIndex = 62
+            local key = makeText(row, "[" .. bind.KeyName .. "]", 9, self.Theme.Accent, Enum.Font.GothamBold, Enum.TextXAlignment.Right)
+            key.Size = UDim2.new(0, 54, 1, 0)
+            key.Position = UDim2.new(1, -54, 0, 0)
+            key.ZIndex = 62
+            table.insert(self.KeybindOverlay.Rows, row)
+        end
+    end
+    self.KeybindOverlay.Frame.Visible = count > 0 or self.Options.ShowEmptyKeybindList == true
+    local rowHeight = count * 23
+    self.KeybindOverlay.Frame.Size = UDim2.fromOffset(190, math.max(44, 36 + rowHeight))
+end
+
+function NOVA:_startPerformanceLoop()
+    local accumulated, frames, elapsed, chromaElapsed = 0, 0, 0, 0
+    self:_connect(RunService.RenderStepped, function(dt)
+        if self.Unloaded then return end
+        if not self._windowVisible or self._minimized then
+            -- Keep the update loop lightweight while the main window is hidden.
+            accumulated += dt
+            if accumulated < 0.75 then return end
+            accumulated = 0
+        end
+        frames += 1
+        elapsed += dt
+        if elapsed >= 0.5 then
+            self._lastFps = math.floor(frames / elapsed + 0.5)
+            frames, elapsed = 0, 0
+            local ping = "--"
             pcall(function()
-                liveStatusLabel:Set("Status: " .. currentStatus .. " | Bag: " .. currentBagAmount)
+                local item = Stats.Network.ServerStatsItem["Data Ping"]
+                if item then ping = item:GetValueString():gsub(" ms", "") end
+            end)
+            if ping ~= self._lastPing then
+                self._lastPing = ping
+                if self.Watermark then
+                    self:_tween(self.Watermark.Label, 0.1, { TextColor3 = self.Theme.Accent })
+                    task.delay(0.13, function()
+                        if self.Watermark and self.Watermark.Label.Parent then self:_tween(self.Watermark.Label, 0.18, { TextColor3 = self.Theme.Text }) end
+                    end)
+                end
+            end
+            if self.Watermark then
+                local newText = string.format("%s  •  FPS: %d  •  Ping: %s ms", self.Options.Title or "NOVA", self._lastFps, tostring(ping))
+                if self.Watermark.Label.Text ~= newText then
+                    self.Watermark.Label.Text = newText
+                    self:_tween(self.Watermark.Label, 0.09, { TextColor3 = self.Theme.Accent })
+                    task.delay(0.11, function()
+                        if self.Watermark and self.Watermark.Label.Parent then self:_tween(self.Watermark.Label, 0.16, { TextColor3 = self.Theme.Text }) end
+                    end)
+                end
+            end
+        end
+        if self.ChromaEnabled then
+            chromaElapsed += dt
+            if chromaElapsed >= 0.08 then
+                self._chromaHue = (self._chromaHue + chromaElapsed * (self.Options.ChromaSpeed or 0.12)) % 1
+                chromaElapsed = 0
+                local color = Color3.fromHSV(self._chromaHue, 0.78, 1)
+                self:SetAccent(color, false)
+            end
+        end
+    end)
+end
+
+function NOVA:_bindGlobalInput()
+    self:_connect(UserInputService.InputBegan, function(input, gameProcessed)
+        if input.UserInputType ~= Enum.UserInputType.Keyboard then return end
+        if self._keybindListening then
+            self:_finishKeybindCapture(input.KeyCode)
+            return
+        end
+        if input.KeyCode == self.ToggleKey then
+            self:SetVisible(not self._windowVisible)
+            return
+        end
+        if gameProcessed then return end
+        for _, bind in ipairs(self.Keybinds) do
+            if bind.KeyCode == input.KeyCode and self:_modifiersMatch(bind.Modifiers) then
+                if bind.Mode == "Toggle" then
+                    bind.Active = not bind.Active
+                    bind:_updateVisual()
+                    bind:_callback(bind.Active)
+                else
+                    bind.Active = true
+                    bind:_updateVisual()
+                    bind:_callback(true)
+                end
+                self:_refreshKeybindOverlay()
+            end
+        end
+    end)
+    self:_connect(UserInputService.InputEnded, function(input)
+        if input.UserInputType ~= Enum.UserInputType.Keyboard then return end
+        for _, bind in ipairs(self.Keybinds) do
+            if bind.KeyCode == input.KeyCode and bind.Mode == "Hold" and bind.Active then
+                bind.Active = false
+                bind:_updateVisual()
+                bind:_callback(false)
+                self:_refreshKeybindOverlay()
+            end
+        end
+    end)
+end
+
+function NOVA:_modifiersMatch(modifiers)
+    local expected = normalizeModifiers(modifiers)
+    local current = {}
+    if UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) or UserInputService:IsKeyDown(Enum.KeyCode.RightControl) then table.insert(current, "Ctrl") end
+    if UserInputService:IsKeyDown(Enum.KeyCode.LeftShift) or UserInputService:IsKeyDown(Enum.KeyCode.RightShift) then table.insert(current, "Shift") end
+    if UserInputService:IsKeyDown(Enum.KeyCode.LeftAlt) or UserInputService:IsKeyDown(Enum.KeyCode.RightAlt) then table.insert(current, "Alt") end
+    return sameModifiers(expected, current)
+end
+
+function NOVA:_findConflict(keyCode, modifiers, except)
+    if not keyCode or keyCode == Enum.KeyCode.Unknown then return nil end
+    if keyCode == self.ToggleKey then return "UI visibility toggle" end
+    for _, bind in ipairs(self.Keybinds) do
+        if bind ~= except and bind.KeyCode == keyCode and sameModifiers(bind.Modifiers, modifiers) then
+            return bind.Options.Title or "Another action"
+        end
+    end
+    return nil
+end
+
+function NOVA:_finishKeybindCapture(keyCode)
+    local bind = self._keybindListening
+    self._keybindListening = nil
+    if not bind then return end
+    if keyCode == Enum.KeyCode.Unknown or keyCode == Enum.KeyCode.Escape then
+        bind:_updateBindText()
+        return
+    end
+    local modifiers = {}
+    if UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) or UserInputService:IsKeyDown(Enum.KeyCode.RightControl) then table.insert(modifiers, "Ctrl") end
+    if UserInputService:IsKeyDown(Enum.KeyCode.LeftShift) or UserInputService:IsKeyDown(Enum.KeyCode.RightShift) then table.insert(modifiers, "Shift") end
+    if UserInputService:IsKeyDown(Enum.KeyCode.LeftAlt) or UserInputService:IsKeyDown(Enum.KeyCode.RightAlt) then table.insert(modifiers, "Alt") end
+    local conflict = self:_findConflict(keyCode, modifiers, bind)
+    if conflict then
+        self:Notify({ Title = "Keybind conflict", Content = "This shortcut is already used by: " .. conflict, Type = "Error", Duration = 4 })
+        bind:_updateBindText()
+        return
+    end
+    bind.KeyCode = keyCode
+    bind.KeyName = keyCode.Name
+    bind.Modifiers = modifiers
+    bind.Options.Default = keyCode
+    bind:_updateBindText()
+    self:_refreshKeybindOverlay()
+end
+
+function NOVA:SetVisible(visible)
+    self._windowVisible = visible == true
+    if self._windowVisible and self._minimized then
+        self:SetMinimized(false)
+    elseif self.WindowFrame then
+        self.WindowFrame.Visible = self._windowVisible and not self._minimized
+    end
+    if self.MobileToggle then self.MobileToggle.Visible = UserInputService.TouchEnabled end
+end
+
+function NOVA:Toggle()
+    self:SetVisible(not self._windowVisible)
+end
+
+function NOVA:SetMinimized(minimized)
+    self._minimized = minimized == true
+    if self._minimized then
+        self._normalWindowSize = self.WindowFrame.Size
+        self.Sidebar.Visible = false
+        self.ContentArea.Visible = false
+        self.ResizeGrip.Visible = false
+        self:_tween(self.WindowFrame, 0.18, { Size = UDim2.new(0, self._normalWindowSize.X.Offset, 0, 62) })
+    else
+        self.Sidebar.Visible = true
+        self.ContentArea.Visible = true
+        self.ResizeGrip.Visible = true
+        self:_tween(self.WindowFrame, 0.18, { Size = self._normalWindowSize or UDim2.fromOffset(760, 520) })
+    end
+    self.WindowFrame.Visible = self._windowVisible
+end
+
+function NOVA:SetToggleKey(key)
+    local keyCode = keyCodeFromName(key)
+    if keyCode == Enum.KeyCode.Unknown then
+        self:Notify({ Title = "Invalid key", Content = "Enter a valid Enum.KeyCode name.", Type = "Warning" })
+        return false
+    end
+    for _, bind in ipairs(self.Keybinds) do
+        if bind.KeyCode == keyCode and #normalizeModifiers(bind.Modifiers) == 0 then
+            self:Notify({ Title = "Keybind conflict", Content = "That key is already assigned to " .. tostring(bind.Options.Title or "another action"), Type = "Error" })
+            return false
+        end
+    end
+    self.ToggleKey = keyCode
+    return true
+end
+
+function NOVA:SetMuted(muted)
+    self.Muted = muted == true
+end
+
+function NOVA:SetChroma(enabled)
+    self.ChromaEnabled = enabled == true
+end
+
+function NOVA:SetAccent(color, skipApply)
+    self.Theme.Accent = color
+    self.Theme.AccentDark = color:Lerp(Color3.new(0, 0, 0), 0.42)
+    if not skipApply then self:ApplyTheme(self.Theme) end
+    if self.TabIndicator then self.TabIndicator.BackgroundColor3 = color end
+    if self.Watermark then
+        local outline = self.Watermark.Frame:FindFirstChildOfClass("UIStroke")
+        if outline then outline.Color = color end
+    end
+end
+
+function NOVA:ApplyTheme(theme)
+    self.Theme = merge(self.Theme, theme)
+    local t = self.Theme
+    if self.WindowFrame then self.WindowFrame.BackgroundColor3 = t.Background end
+    if self.Header then self.Header.BackgroundColor3 = t.Surface end
+    if self.Sidebar then self.Sidebar.BackgroundColor3 = t.Surface end
+    if self.ContentArea then self.ContentArea.BackgroundColor3 = t.Background end
+    if self.WindowStroke then self.WindowStroke.Color = t.Border end
+    if self.Title then self.Title.TextColor3 = t.Text end
+    if self.Subtitle then self.Subtitle.TextColor3 = t.Muted end
+    if self.TabIndicator then self.TabIndicator.BackgroundColor3 = t.Accent end
+    if self.Watermark then self.Watermark.Frame.BackgroundColor3 = t.Surface; self.Watermark.Label.TextColor3 = t.Text end
+    if self.KeybindOverlay then
+        self.KeybindOverlay.Frame.BackgroundColor3 = t.Surface
+        self.KeybindOverlay.Title.TextColor3 = t.Muted
+        for _, row in ipairs(self.KeybindOverlay.Rows) do
+            for _, child in ipairs(row:GetChildren()) do
+                if child:IsA("TextLabel") then
+                    child.TextColor3 = child.Text:sub(1, 1) == "[" and t.Accent or t.Text
+                end
+            end
+        end
+    end
+    for _, element in ipairs(self.Elements) do
+        if element._applyTheme then pcall(element._applyTheme, element) end
+    end
+    for _, tab in ipairs(self.Tabs) do
+        if tab.Button then
+            tab.Button.BackgroundColor3 = tab == self._activeTab and t.Surface3 or t.Surface
+            tab.Label.TextColor3 = tab == self._activeTab and t.Text or t.Muted
+        end
+        for _, section in ipairs(tab.Sections) do
+            section.Frame.BackgroundColor3 = t.Surface
+            local function themeSubsections(parent)
+                for _, subsection in ipairs(parent.Subsections or {}) do
+                    subsection.Frame.BackgroundColor3 = t.Surface3
+                    themeSubsections(subsection)
+                end
+            end
+            themeSubsections(section)
+        end
+    end
+end
+
+function NOVA:SetTheme(name)
+    if THEMES[name] then
+        self.ChromaEnabled = false
+        self:ApplyTheme(THEMES[name])
+    elseif self.CustomThemes[name] then
+        self.ChromaEnabled = false
+        self:ApplyTheme(self.CustomThemes[name])
+    end
+end
+
+function NOVA:AddTheme(name, theme)
+    if type(name) ~= "string" or type(theme) ~= "table" then return false end
+    self.CustomThemes[name] = merge(self.Theme, theme)
+    return true
+end
+
+function NOVA:Notify(options)
+    options = options or {}
+    self._notificationId += 1
+    local id = self._notificationId
+    local kind = options.Type or "Info"
+    local color = self.Theme.Accent
+    if kind == "Success" then color = self.Theme.Success elseif kind == "Warning" then color = self.Theme.Warning elseif kind == "Error" then color = self.Theme.Error end
+    local holder = create("Frame", {
+        Name = "Notification_" .. id, AnchorPoint = Vector2.new(1, 0),
+        Position = UDim2.new(1, 330, 0, 18 + ((id - 1) % 4) * 82),
+        Size = UDim2.fromOffset(300, 70), BackgroundColor3 = self.Theme.Surface,
+        BorderSizePixel = 0, ZIndex = 100,
+    }, self.Gui)
+    corner(holder, 10)
+    stroke(holder, self.Theme.Border, 0, 1)
+    local accent = create("Frame", { Size = UDim2.new(0, 3, 1, -14), Position = UDim2.fromOffset(0, 7), BackgroundColor3 = color, BorderSizePixel = 0, ZIndex = 101 }, holder)
+    corner(accent, 3)
+    local title = makeText(holder, options.Title or kind, 12, self.Theme.Text, Enum.Font.GothamBold)
+    title.Position = UDim2.fromOffset(14, 8); title.Size = UDim2.new(1, -26, 0, 19); title.ZIndex = 101
+    local content = makeText(holder, options.Content or "", 10, self.Theme.Muted)
+    content.Position = UDim2.fromOffset(14, 30); content.Size = UDim2.new(1, -26, 0, 18); content.ZIndex = 101
+    local progress = create("Frame", { Position = UDim2.new(0, 14, 1, -7), Size = UDim2.new(1, -28, 0, 2), BackgroundColor3 = color, BorderSizePixel = 0, ZIndex = 101 }, holder)
+    corner(progress, 2)
+    self:_tween(holder, 0.28, { Position = UDim2.new(1, -16, 0, 18 + ((id - 1) % 4) * 82) }, Enum.EasingStyle.Quint)
+    self:_tween(progress, options.Duration or 3, { Size = UDim2.new(0, 0, 0, 2) }, Enum.EasingStyle.Linear)
+    self:_sound("Notification")
+    if kind == "Error" then
+        task.delay(0.2, function()
+            if holder.Parent then
+                self:_tween(holder, 0.06, { Position = holder.Position + UDim2.fromOffset(-5, 0) }, Enum.EasingStyle.Linear)
+                task.delay(0.07, function() if holder.Parent then self:_tween(holder, 0.06, { Position = holder.Position + UDim2.fromOffset(5, 0) }, Enum.EasingStyle.Linear) end end)
+            end
+        end)
+    end
+    task.delay(options.Duration or 3, function()
+        if holder and holder.Parent then
+            self:_tween(holder, 0.2, { Position = holder.Position + UDim2.fromOffset(330, 0), BackgroundTransparency = 1 })
+            task.delay(0.22, function() if holder and holder.Parent then holder:Destroy() end end)
+        end
+    end)
+    return holder
+end
+
+function NOVA:_applySearch()
+    local query = self._searchText
+    local function filterContainer(container)
+        local hasMatch = false
+        for _, element in ipairs(container.Elements or {}) do
+            local title = string.lower(tostring(element.Options.Title or element.Options.Text or ""))
+            local desc = string.lower(tostring(element.Options.Description or element.Options.Content or ""))
+            local match = query == "" or string.find(title, query, 1, true) ~= nil or string.find(desc, query, 1, true) ~= nil
+            element.Holder.Visible = match
+            if element.Stroke then
+                element.Stroke.Color = (query ~= "" and match) and self.Theme.Accent or self.Theme.Border
+                element.Stroke.Transparency = (query ~= "" and match) and 0.08 or 0.28
+            end
+            if element.TitleLabel then
+                element.TitleLabel.TextColor3 = (query ~= "" and match) and self.Theme.Accent or self.Theme.Text
+            end
+            if match then hasMatch = true end
+        end
+        for _, child in ipairs(container.Subsections or {}) do
+            local childMatch = filterContainer(child)
+            child.Frame.Visible = query == "" or childMatch
+            if childMatch then hasMatch = true end
+        end
+        return hasMatch
+    end
+
+    local firstMatchTab = nil
+    for _, tab in ipairs(self.Tabs) do
+        local tabHasMatch = false
+        for _, section in ipairs(tab.Sections) do
+            local sectionHasMatch = filterContainer(section)
+            section.Frame.Visible = query == "" or sectionHasMatch
+            if sectionHasMatch then tabHasMatch = true end
+        end
+        if tabHasMatch and not firstMatchTab then firstMatchTab = tab end
+    end
+    if query ~= "" and firstMatchTab then self:SelectTab(firstMatchTab) end
+    for _, tab in ipairs(self.Tabs) do tab.Page.Visible = tab == self._activeTab end
+end
+
+function NOVA:SelectTab(tab)
+    if type(tab) == "string" then
+        for _, item in ipairs(self.Tabs) do if item.Name == tab or item.Title == tab then tab = item break end end
+    end
+    if not tab or not tab.Page then return end
+    self._activeTab = tab
+    for _, item in ipairs(self.Tabs) do
+        item.Page.Visible = item == tab
+        item.Button.BackgroundColor3 = item == tab and self.Theme.Surface3 or self.Theme.Surface
+        item.Label.TextColor3 = item == tab and self.Theme.Text or self.Theme.Muted
+        local iconLabel = item.Button:FindFirstChild("Icon")
+        if iconLabel and iconLabel:IsA("TextLabel") then iconLabel.TextColor3 = item == tab and self.Theme.Accent or self.Theme.Muted end
+    end
+    if tab.Button then
+        local y = tab.Button.AbsolutePosition.Y - self.Sidebar.AbsolutePosition.Y
+        self:_tween(self.TabIndicator, 0.22, { Position = UDim2.fromOffset(0, y), Size = UDim2.new(0, 3, 0, tab.Button.AbsoluteSize.Y) })
+    end
+    self:_sound("Click")
+end
+
+function NOVA:AddTab(options)
+    options = options or {}
+    local index = #self.Tabs + 1
+    local button = create("TextButton", {
+        Name = "Tab_" .. index, Text = "", Size = UDim2.new(1, 0, 0, 38),
+        BackgroundColor3 = self.Theme.Surface, BorderSizePixel = 0, AutoButtonColor = false,
+    }, self.SidebarScroll)
+    corner(button, 8)
+    local icon = makeText(button, options.Icon or "•", 15, self.Theme.Muted, Enum.Font.GothamBold, Enum.TextXAlignment.Center)
+    icon.Name = "Icon"; icon.Position = UDim2.fromOffset(8, 0); icon.Size = UDim2.fromOffset(23, 38)
+    local label = makeText(button, options.Title or ("Tab " .. index), 11, self.Theme.Muted, Enum.Font.GothamMedium)
+    label.Position = UDim2.fromOffset(38, 0); label.Size = UDim2.new(1, -46, 1, 0)
+    local page = create("ScrollingFrame", {
+        Name = "Page_" .. index, Size = UDim2.new(1, -34, 1, -28), Position = UDim2.fromOffset(17, 14),
+        BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 3,
+        ScrollBarImageColor3 = self.Theme.Accent, CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y,
+        Visible = false,
+    }, self.ContentArea)
+    padding(page, 0, 5, 0, 8)
+    listLayout(page, Enum.FillDirection.Vertical, 12)
+    local tab = { Library = self, Name = options.Name or options.Title or ("Tab" .. index), Title = options.Title or ("Tab " .. index), Button = button, Label = label, Page = page, Sections = {} }
+    function tab:AddSection(sectionOptions)
+        return self.Library:_addSection(self, sectionOptions)
+    end
+    table.insert(self.Tabs, tab)
+    self:_connect(button.Activated, function() self:SelectTab(tab) end)
+    self:_connect(button.MouseEnter, function()
+        if self._activeTab ~= tab then self:_tween(button, 0.12, { BackgroundColor3 = self.Theme.Surface2 }) end
+        self:_sound("Hover")
+    end)
+    self:_connect(button.MouseLeave, function()
+        if self._activeTab ~= tab then self:_tween(button, 0.12, { BackgroundColor3 = self.Theme.Surface }) end
+    end)
+    if index == 1 or (not options.Internal and not self._hasUserTab) then
+        if not options.Internal then self._hasUserTab = true end
+        self:SelectTab(tab)
+    elseif not options.Internal then
+        self._hasUserTab = true
+    end
+    return tab
+end
+
+function NOVA:_addSection(tab, options)
+    if type(options) == "string" then options = { Title = options } end
+    options = options or {}
+    local frame = create("Frame", {
+        Name = "Section", Size = UDim2.new(1, 0, 0, 42), AutomaticSize = Enum.AutomaticSize.Y,
+        BackgroundColor3 = self.Theme.Surface, BorderSizePixel = 0,
+    }, tab.Page)
+    corner(frame, 10)
+    stroke(frame, self.Theme.Border, 0, 1)
+    padding(frame, 12, 12, 10, 12)
+    local title = makeText(frame, options.Title or "Section", 12, self.Theme.Text, Enum.Font.GothamBold)
+    title.Size = UDim2.new(1, 0, 0, 22)
+    local container = create("Frame", { Name = "Elements", Position = UDim2.fromOffset(0, 28), Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1 }, frame)
+    listLayout(container, Enum.FillDirection.Vertical, 7)
+    local section = { Library = self, Tab = tab, Frame = frame, Title = title, Container = container, Elements = {}, Subsections = {} }
+    function section:AddSubsection(opts) return self.Library:_addSubsection(self, opts) end
+    function section:AddButton(opts) return self.Library:_addElement(self, "Button", opts) end
+    function section:AddToggle(opts) return self.Library:_addElement(self, "Toggle", opts) end
+    function section:AddSlider(opts) return self.Library:_addElement(self, "Slider", opts) end
+    function section:AddDropdown(opts) return self.Library:_addElement(self, "Dropdown", opts) end
+    function section:AddMultiDropdown(opts) opts = opts or {}; opts.Multi = true; return self.Library:_addElement(self, "Dropdown", opts) end
+    function section:AddInput(opts) return self.Library:_addElement(self, "Input", opts) end
+    function section:AddKeybind(opts) return self.Library:_addElement(self, "Keybind", opts) end
+    function section:AddColorpicker(opts) return self.Library:_addElement(self, "Colorpicker", opts) end
+    function section:AddLabel(opts) return self.Library:_addElement(self, "Label", opts) end
+    function section:AddParagraph(opts) return self.Library:_addElement(self, "Paragraph", opts) end
+    function section:AddDivider(opts) return self.Library:_addElement(self, "Divider", opts) end
+    return section
+end
+
+function NOVA:_addSubsection(parentSection, options)
+    if type(options) == "string" then options = { Title = options } end
+    options = options or {}
+    local frame = create("Frame", {
+        Name = "Subsection", Size = UDim2.new(1, 0, 0, 36), AutomaticSize = Enum.AutomaticSize.Y,
+        BackgroundColor3 = self.Theme.Surface3, BorderSizePixel = 0,
+    }, parentSection.Container)
+    corner(frame, 8)
+    padding(frame, 10, 10, 7, 9)
+    local title = makeText(frame, options.Title or "Subsection", 10, self.Theme.Accent, Enum.Font.GothamBold)
+    title.Size = UDim2.new(1, 0, 0, 19)
+    local container = create("Frame", {
+        Name = "Elements", Position = UDim2.fromOffset(0, 23), Size = UDim2.new(1, 0, 0, 0),
+        AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1,
+    }, frame)
+    listLayout(container, Enum.FillDirection.Vertical, 6)
+    local subsection = { Library = self, Tab = parentSection.Tab, ParentSection = parentSection, Frame = frame, Title = title, Container = container, Elements = {}, Subsections = {} }
+    function subsection:AddSubsection(opts) return self.Library:_addSubsection(self, opts) end
+    function subsection:AddButton(opts) return self.Library:_addElement(self, "Button", opts) end
+    function subsection:AddToggle(opts) return self.Library:_addElement(self, "Toggle", opts) end
+    function subsection:AddSlider(opts) return self.Library:_addElement(self, "Slider", opts) end
+    function subsection:AddDropdown(opts) return self.Library:_addElement(self, "Dropdown", opts) end
+    function subsection:AddMultiDropdown(opts) opts = opts or {}; opts.Multi = true; return self.Library:_addElement(self, "Dropdown", opts) end
+    function subsection:AddInput(opts) return self.Library:_addElement(self, "Input", opts) end
+    function subsection:AddKeybind(opts) return self.Library:_addElement(self, "Keybind", opts) end
+    function subsection:AddColorpicker(opts) return self.Library:_addElement(self, "Colorpicker", opts) end
+    function subsection:AddLabel(opts) return self.Library:_addElement(self, "Label", opts) end
+    function subsection:AddParagraph(opts) return self.Library:_addElement(self, "Paragraph", opts) end
+    function subsection:AddDivider(opts) return self.Library:_addElement(self, "Divider", opts) end
+    table.insert(parentSection.Subsections, subsection)
+    return subsection
+end
+
+function NOVA:_makeElementBase(section, kind, options, height)
+    options = options or {}
+    self._layoutOrder += 1
+    local holder = create("Frame", {
+        Name = kind .. "Element", Size = UDim2.new(1, 0, 0, height or 50),
+        AutomaticSize = options.AutomaticSize and Enum.AutomaticSize.Y or Enum.AutomaticSize.None,
+        BackgroundColor3 = self.Theme.Surface2, BorderSizePixel = 0, LayoutOrder = self._layoutOrder,
+    }, section.Container)
+    corner(holder, 8)
+    local spotlight = create("Frame", {
+        Name = "HoverSpotlight", Size = UDim2.fromOffset(90, 90), Position = UDim2.fromOffset(-120, -120),
+        BackgroundColor3 = self.Theme.Accent, BackgroundTransparency = 0.94, BorderSizePixel = 0,
+        ZIndex = 1,
+    }, holder)
+    corner(spotlight, 45)
+    local outline = stroke(holder, self.Theme.Border, 0.28, 1)
+    local element = { Library = self, Section = section, Holder = holder, Stroke = outline, Spotlight = spotlight, Options = options, Type = kind, Value = options.Default, Disabled = options.Disabled == true }
+    function element:SetVisible(value) self.Holder.Visible = value == true end
+    function element:SetDisabled(value)
+        self.Disabled = value == true
+        self.Holder.BackgroundTransparency = self.Disabled and 0.35 or 0
+        if self._updateVisual then self:_updateVisual() end
+    end
+    function element:SetTitle(value)
+        self.Options.Title = tostring(value)
+        if self.TitleLabel then self.TitleLabel.Text = tostring(value) end
+    end
+    function element:GetValue() return self.Value end
+    function element:SetValue(value, silent)
+        if self._setValue then return self:_setValue(value, silent) end
+        self.Value = value
+        return true
+    end
+    function element:_applyTheme()
+        self.Holder.BackgroundColor3 = self.Library.Theme.Surface2
+        self.Stroke.Color = self.Library.Theme.Border
+        if self.Spotlight then self.Spotlight.BackgroundColor3 = self.Library.Theme.Accent end
+        if self.TitleLabel then self.TitleLabel.TextColor3 = self.Library.Theme.Text end
+        if self.DescriptionLabel then self.DescriptionLabel.TextColor3 = self.Library.Theme.Muted end
+        if self._updateVisual then self:_updateVisual() end
+    end
+    function element:_callback(value)
+        if self.Disabled then return end
+        if type(self.Options.Callback) == "function" then
+            local ok, err = pcall(self.Options.Callback, value, self)
+            if not ok then self.Library:Notify({ Title = "Callback error", Content = tostring(err), Type = "Error", Duration = 4 }) end
+        end
+    end
+    self:_connect(holder.MouseEnter, function()
+        if not element.Disabled then
+            self:_tween(outline, 0.16, { Color = self.Theme.Accent, Transparency = 0.05, Thickness = 1.25 })
+            self:_tween(holder, 0.16, { BackgroundColor3 = self.Theme.Surface3 })
+            self:_tween(spotlight, 0.16, { BackgroundTransparency = 0.91 })
+            spotlight.Visible = true
+            if element.TitleLabel then
+                element._titleRestPosition = element._titleRestPosition or element.TitleLabel.Position
+                self:_tween(element.TitleLabel, 0.12, { Position = element._titleRestPosition + UDim2.fromOffset(2, 0) })
+            end
+        end
+        if options.Description and options.Tooltip ~= false then self:_showTooltip(options.Description) end
+        self:_sound("Hover")
+    end)
+    self:_connect(holder.MouseLeave, function()
+        self:_tween(outline, 0.16, { Color = self.Theme.Border, Transparency = 0.28, Thickness = 1 })
+        self:_tween(holder, 0.16, { BackgroundColor3 = self.Theme.Surface2 })
+        self:_tween(spotlight, 0.16, { BackgroundTransparency = 1 })
+        if element.TitleLabel and element._titleRestPosition then self:_tween(element.TitleLabel, 0.12, { Position = element._titleRestPosition }) end
+        self:_hideTooltip()
+    end)
+    self:_connect(holder.InputChanged, function(input)
+        if input.UserInputType == Enum.UserInputType.MouseMovement then
+            local x = input.Position.X - holder.AbsolutePosition.X - 45
+            local y = input.Position.Y - holder.AbsolutePosition.Y - 45
+            spotlight.Position = UDim2.fromOffset(x, y)
+        end
+    end)
+    table.insert(section.Elements, element)
+    table.insert(self.Elements, element)
+    return element
+end
+
+function NOVA:_showTooltip(text)
+    if not text or text == "" then return end
+    if self.Tooltip and self.Tooltip.Parent then self.Tooltip:Destroy() end
+    local tooltip = create("TextLabel", {
+        Text = tostring(text), TextSize = 10, Font = Enum.Font.Gotham,
+        TextColor3 = self.Theme.Text, BackgroundColor3 = self.Theme.Surface3,
+        BorderSizePixel = 0, AutomaticSize = Enum.AutomaticSize.XY,
+        Position = UDim2.fromOffset(UserInputService:GetMouseLocation().X + 12, UserInputService:GetMouseLocation().Y + 12),
+        ZIndex = 200,
+    }, self.Gui)
+    padding(tooltip, 8, 8, 5, 5); corner(tooltip, 6); stroke(tooltip, self.Theme.Border, 0, 1)
+    self.Tooltip = tooltip
+end
+
+function NOVA:_hideTooltip()
+    if self.Tooltip and self.Tooltip.Parent then self.Tooltip:Destroy() end
+    self.Tooltip = nil
+end
+
+function NOVA:_addElement(section, kind, options)
+    options = options or {}
+    if kind == "Divider" then
+        local holder = create("Frame", { Name = "Divider", Size = UDim2.new(1, 0, 0, 9), BackgroundTransparency = 1, LayoutOrder = self._layoutOrder + 1 }, section.Container)
+        create("Frame", { Position = UDim2.new(0, 0, 0.5, 0), Size = UDim2.new(1, 0, 0, 1), BackgroundColor3 = self.Theme.Border, BorderSizePixel = 0 }, holder)
+        self._layoutOrder += 1
+        local element = { Library = self, Holder = holder, Options = options, Type = kind, Value = nil }
+        function element:SetVisible(v) holder.Visible = v == true end
+        function element:SetDisabled() end
+        function element:SetTitle() end
+        function element:GetValue() return nil end
+        function element:SetValue() return false end
+        table.insert(section.Elements, element); table.insert(self.Elements, element)
+        return element
+    end
+
+    if kind == "Label" or kind == "Paragraph" then
+        local element = self:_makeElementBase(section, kind, options, kind == "Paragraph" and 60 or 31)
+        element.Holder.BackgroundTransparency = 1
+        element.Stroke.Transparency = 1
+        element.TitleLabel = makeText(element.Holder, options.Title or options.Text or "Label", kind == "Paragraph" and 11 or 12, self.Theme.Text, kind == "Paragraph" and Enum.Font.Gotham or Enum.Font.GothamMedium)
+        element.TitleLabel.Position = UDim2.fromOffset(8, kind == "Paragraph" and 6 or 0)
+        element.TitleLabel.Size = UDim2.new(1, -16, 0, kind == "Paragraph" and 20 or 31)
+        if kind == "Paragraph" then
+            element.DescriptionLabel = makeText(element.Holder, options.Content or options.Description or "", 10, self.Theme.Muted)
+            element.DescriptionLabel.Position = UDim2.fromOffset(8, 27)
+            element.DescriptionLabel.Size = UDim2.new(1, -16, 0, 28)
+            element.DescriptionLabel.TextYAlignment = Enum.TextYAlignment.Top
+            element.DescriptionLabel.TextWrapped = true
+        end
+        function element:_setValue(value) self:SetTitle(value); return true end
+        return element
+    end
+
+    local element = self:_makeElementBase(section, kind, options, 52)
+    element.TitleLabel = makeText(element.Holder, options.Title or kind, 11, self.Theme.Text, Enum.Font.GothamMedium)
+    element.TitleLabel.Position = UDim2.fromOffset(12, 5)
+    element.TitleLabel.Size = UDim2.new(1, -120, 0, 20)
+    if options.Description then
+        element.DescriptionLabel = makeText(element.Holder, options.Description, 9, self.Theme.Muted)
+        element.DescriptionLabel.Position = UDim2.fromOffset(12, 25)
+        element.DescriptionLabel.Size = UDim2.new(1, -24, 0, 16)
+    end
+
+    if kind == "Button" then
+        local action = create("TextButton", {
+            Text = options.ButtonText or "Run", TextSize = 10, Font = Enum.Font.GothamBold,
+            TextColor3 = Color3.new(1, 1, 1), BackgroundColor3 = self.Theme.AccentDark,
+            BorderSizePixel = 0, AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -9, 0.5, 0),
+            Size = UDim2.fromOffset(86, 31), AutoButtonColor = false,
+        }, element.Holder)
+        corner(action, 7)
+        element.ActionButton = action
+        if options.CopyText then
+            action.Text = options.ButtonText or "Copy"
+        end
+        self:_connect(action.Activated, function()
+            if element.Disabled then return end
+            self:_sound("Click")
+            if options.CopyText then
+                local copied = false
+                if type(self.OnCopy) == "function" then
+                    local ok, result = pcall(self.OnCopy, tostring(options.CopyText))
+                    copied = ok and result ~= false
+                end
+                if copied then self:Notify({ Title = "Copied", Content = options.CopySuccessText or "Text sent to clipboard adapter.", Type = "Success" })
+                else self:Notify({ Title = "Clipboard adapter required", Content = "Set Library.OnCopy to provide clipboard support.", Type = "Warning" }) end
+            end
+            element:_callback()
+        end)
+        self:_connect(action.MouseEnter, function() self:_tween(action, 0.12, { BackgroundColor3 = self.Theme.Accent }) end)
+        self:_connect(action.MouseLeave, function() self:_tween(action, 0.12, { BackgroundColor3 = self.Theme.AccentDark }) end)
+        function element:_setValue(value) return false end
+        function element:_updateVisual() action.BackgroundColor3 = self.Library.Theme.AccentDark end
+
+    elseif kind == "Toggle" then
+        element.Value = options.Default == true
+        local track = create("TextButton", {
+            Text = "", AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -12, 0.5, 0),
+            Size = UDim2.fromOffset(39, 22), BackgroundColor3 = element.Value and self.Theme.AccentDark or self.Theme.Surface3,
+            BorderSizePixel = 0, AutoButtonColor = false,
+        }, element.Holder)
+        corner(track, 11)
+        local knob = create("Frame", {
+            Size = UDim2.fromOffset(16, 16), Position = element.Value and UDim2.new(1, -19, 0.5, -8) or UDim2.fromOffset(3, 3),
+            BackgroundColor3 = Color3.fromRGB(245, 248, 250), BorderSizePixel = 0,
+        }, track)
+        corner(knob, 8)
+        element.Track, element.Knob = track, knob
+        function element:_updateVisual()
+            local enabled = self.Value == true
+            self.Library:_tween(track, 0.15, { BackgroundColor3 = enabled and self.Library.Theme.AccentDark or self.Library.Theme.Surface3 })
+            self.Library:_tween(knob, 0.17, { Position = enabled and UDim2.new(1, -19, 0.5, -8) or UDim2.fromOffset(3, 3), Size = UDim2.fromOffset(enabled and 17 or 16, enabled and 17 or 16) }, Enum.EasingStyle.Back)
+        end
+        function element:_setValue(value, silent)
+            self.Value = value == true
+            self:_updateVisual()
+            if not silent then self:_callback(self.Value); self.Library:_sound("Toggle") end
+            return true
+        end
+        self:_connect(track.Activated, function() if not element.Disabled then element:SetValue(not element.Value) end end)
+
+    elseif kind == "Slider" then
+        local minimum = tonumber(options.Min) or 0
+        local maximum = tonumber(options.Max) or 100
+        local increment = tonumber(options.Increment) or 1
+        if maximum < minimum then maximum = minimum end
+        element.Value = clamp(tonumber(options.Default) or minimum, minimum, maximum)
+        local valueLabel = makeText(element.Holder, tostring(element.Value), 10, self.Theme.Accent, Enum.Font.GothamBold, Enum.TextXAlignment.Right)
+        valueLabel.Position = UDim2.new(1, -56, 0, 5); valueLabel.Size = UDim2.fromOffset(46, 20)
+        local bar = create("Frame", { Position = UDim2.new(0, 12, 1, -13), Size = UDim2.new(1, -24, 0, 5), BackgroundColor3 = self.Theme.Surface3, BorderSizePixel = 0 }, element.Holder)
+        corner(bar, 4)
+        local fill = create("Frame", { Size = UDim2.new(0, 0, 1, 0), BackgroundColor3 = self.Theme.Accent, BorderSizePixel = 0 }, bar)
+        corner(fill, 4)
+        local knob = create("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0, 0, 0.5, 0), Size = UDim2.fromOffset(13, 13), BackgroundColor3 = self.Theme.Text, BorderSizePixel = 0 }, bar)
+        corner(knob, 7)
+        element.ValueLabel, element.Fill = valueLabel, fill
+        local function updateSlider()
+            local alpha = maximum == minimum and 0 or (element.Value - minimum) / (maximum - minimum)
+            self:_tween(fill, 0.1, { Size = UDim2.new(alpha, 0, 1, 0) }, Enum.EasingStyle.Quad)
+            self:_tween(knob, 0.1, { Position = UDim2.new(alpha, 0, 0.5, 0), Size = UDim2.fromOffset(15, 15) }, Enum.EasingStyle.Quad)
+            valueLabel.Text = tostring(element.Value)
+        end
+        function element:_setValue(value, silent)
+            value = tonumber(value)
+            if not value then return false end
+            value = clamp(value, minimum, maximum)
+            if increment > 0 then value = minimum + math.floor(((value - minimum) / increment) + 0.5) * increment end
+            self.Value = clamp(value, minimum, maximum)
+            updateSlider()
+            if not silent then self:_callback(self.Value) end
+            return true
+        end
+        function element:_updateVisual() bar.BackgroundColor3 = self.Library.Theme.Surface3; fill.BackgroundColor3 = self.Library.Theme.Accent; valueLabel.TextColor3 = self.Library.Theme.Accent end
+        local sliding = false
+        local function setFromX(x)
+            local alpha = clamp((x - bar.AbsolutePosition.X) / math.max(1, bar.AbsoluteSize.X), 0, 1)
+            element:SetValue(minimum + (maximum - minimum) * alpha)
+        end
+        self:_connect(bar.InputBegan, function(input)
+            if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then sliding = true; setFromX(input.Position.X) end
+        end)
+        self:_connect(UserInputService.InputChanged, function(input)
+            if sliding and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then setFromX(input.Position.X) end
+        end)
+        self:_connect(UserInputService.InputEnded, function(input)
+            if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then sliding = false; self:_tween(knob, 0.1, { Size = UDim2.fromOffset(13, 13) }) end
+        end)
+        updateSlider()
+
+    elseif kind == "Dropdown" then
+        element.OptionsList = options.Options or {}
+        element.Multi = options.Multi == true
+        element.Value = element.Multi and (options.Default or {}) or options.Default
+        element.Selected = {}
+        if element.Multi and type(element.Value) == "table" then for _, v in ipairs(element.Value) do element.Selected[tostring(v)] = true end end
+        local baseHeight = options.Description and 86 or 68
+        local displayY = options.Description and 45 or 27
+        local display = create("TextButton", {
+            Text = "", Position = UDim2.new(0, 8, 0, displayY), Size = UDim2.new(1, -16, 0, 32),
+            BackgroundColor3 = self.Theme.Surface3, BorderSizePixel = 0, AutoButtonColor = false,
+        }, element.Holder)
+        corner(display, 7)
+        local selectedLabel = makeText(display, "Select...", 10, self.Theme.Muted)
+        selectedLabel.Position = UDim2.fromOffset(10, 0); selectedLabel.Size = UDim2.new(1, -30, 1, 0)
+        local arrow = makeText(display, "⌄", 16, self.Theme.Muted, Enum.Font.GothamBold, Enum.TextXAlignment.Center)
+        arrow.Position = UDim2.new(1, -28, 0, 0); arrow.Size = UDim2.fromOffset(22, 32)
+        local expanded = false
+        local searchBox, optionsFrame, optionsLayout
+        if options.Searchable ~= false then
+            searchBox = create("TextBox", {
+                PlaceholderText = "Search options...", Text = "", ClearTextOnFocus = false,
+                Size = UDim2.new(1, -12, 0, 28), Position = UDim2.fromOffset(6, 6),
+                BackgroundColor3 = self.Theme.Surface, TextColor3 = self.Theme.Text,
+                PlaceholderColor3 = self.Theme.Muted, BorderSizePixel = 0, Font = Enum.Font.Gotham, TextSize = 10,
+            })
+            corner(searchBox, 6)
+        end
+        optionsFrame = create("ScrollingFrame", {
+            Name = "Options", Position = UDim2.fromOffset(8, displayY + 36), Size = UDim2.new(1, -16, 0, 0),
+            BackgroundColor3 = self.Theme.Surface3, BorderSizePixel = 0, ScrollBarThickness = 2,
+            ScrollBarImageColor3 = self.Theme.Accent, CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y,
+            Visible = false,
+        }, element.Holder)
+        corner(optionsFrame, 7)
+        optionsLayout = listLayout(optionsFrame, Enum.FillDirection.Vertical, 2)
+        optionsLayout.Padding = UDim.new(0, 2)
+        if searchBox then searchBox.Parent = optionsFrame; optionsFrame.CanvasPosition = Vector2.new(0, 0) end
+        local optionButtons = {}
+        local function selectedText()
+            if element.Multi then
+                local values = {}
+                for _, option in ipairs(element.OptionsList) do
+                    local value = tostring(type(option) == "table" and (option.Value or option.Name or option.Title) or option)
+                    if element.Selected[value] then table.insert(values, value) end
+                end
+                return #values > 0 and table.concat(values, ", ") or "Select options..."
+            end
+            return element.Value ~= nil and tostring(element.Value) or "Select..."
+        end
+        local function refreshSelection()
+            selectedLabel.Text = selectedText()
+            if (not element.Multi and element.Value == nil) or (element.Multi and next(element.Selected) == nil) then
+                selectedLabel.TextColor3 = self.Theme.Muted
+            else
+                selectedLabel.TextColor3 = self.Theme.Text
+            end
+            for _, item in ipairs(optionButtons) do
+                local value = item.Value
+                local active = element.Multi and element.Selected[value] or (not element.Multi and tostring(element.Value) == value)
+                item.Button.BackgroundColor3 = active and self.Theme.AccentDark or self.Theme.Surface3
+                item.Button.TextColor3 = active and Color3.new(1,1,1) or self.Theme.Text
+            end
+        end
+        local function closeOptions()
+            if not expanded then return end
+            expanded = false
+            if searchBox then searchBox.Text = "" end
+            self:_tween(optionsFrame, 0.16, { Size = UDim2.new(1, -16, 0, 0) })
+            self:_tween(element.Holder, 0.16, { Size = UDim2.new(1, 0, 0, baseHeight) })
+            task.delay(0.17, function() if optionsFrame.Parent then optionsFrame.Visible = false end end)
+            arrow.Text = "⌄"
+        end
+        function element:_setValue(value, silent)
+            if self.Multi then
+                local newSelected = {}
+                if type(value) == "table" then for _, v in ipairs(value) do newSelected[tostring(v)] = true end end
+                self.Selected = newSelected
+                self.Value = value
+            else
+                self.Value = value
+            end
+            refreshSelection()
+            if not silent then self:_callback(self.Value) end
+            return true
+        end
+        function element:Refresh(newOptions)
+            self.OptionsList = newOptions or {}
+            for _, item in ipairs(optionButtons) do if item.Button.Parent then item.Button:Destroy() end end
+            table.clear(optionButtons)
+            for index, option in ipairs(self.OptionsList) do
+                local value = tostring(type(option) == "table" and (option.Value or option.Name or option.Title) or option)
+                local caption = tostring(type(option) == "table" and (option.Title or option.Name or option.Value) or option)
+                local button = create("TextButton", {
+                    Text = caption, TextSize = 10, Font = Enum.Font.Gotham,
+                    TextColor3 = self.Library.Theme.Text, TextXAlignment = Enum.TextXAlignment.Left,
+                    Size = UDim2.new(1, -8, 0, 27), Position = UDim2.fromOffset(4, 0),
+                    BackgroundColor3 = self.Library.Theme.Surface3, BorderSizePixel = 0, AutoButtonColor = false,
+                    LayoutOrder = index,
+                }, optionsFrame)
+                padding(button, 8, 6, 0, 0); corner(button, 5)
+                local item = { Button = button, Value = value, Caption = caption }
+                table.insert(optionButtons, item)
+                self.Library:_connect(button.Activated, function()
+                    if self.Disabled then return end
+                    if self.Multi then
+                        self.Selected[value] = not self.Selected[value] or nil
+                        local values = {}
+                        for _, opt in ipairs(self.OptionsList) do
+                            local v = tostring(type(opt) == "table" and (opt.Value or opt.Name or opt.Title) or opt)
+                            if self.Selected[v] then table.insert(values, v) end
+                        end
+                        self.Value = values
+                        refreshSelection()
+                        self:_callback(values)
+                    else
+                        self.Value = value
+                        refreshSelection()
+                        self:_callback(value)
+                        closeOptions()
+                    end
+                    self.Library:_sound("Click")
+                end)
+            end
+            refreshSelection()
+            if searchBox then
+                searchBox.Parent = optionsFrame
+                for _, child in ipairs(optionButtons) do child.Button.LayoutOrder += 1 end
+                searchBox.LayoutOrder = 0
+            end
+        end
+        element:Refresh(element.OptionsList)
+        function element:_updateVisual()
+            display.BackgroundColor3 = self.Library.Theme.Surface3
+            for _, item in ipairs(optionButtons) do
+                item.Button.BackgroundColor3 = self.Library.Theme.Surface3
+                item.Button.TextColor3 = self.Library.Theme.Text
+            end
+            refreshSelection()
+        end
+        self:_connect(display.Activated, function()
+            if element.Disabled then return end
+            expanded = not expanded
+            if expanded then
+                optionsFrame.Visible = true
+                optionsFrame.Size = UDim2.new(1, -16, 0, 0)
+                local maxHeight = math.min(170, (searchBox and 36 or 6) + #element.OptionsList * 29)
+                self:_tween(optionsFrame, 0.18, { Size = UDim2.new(1, -16, 0, maxHeight) })
+                self:_tween(element.Holder, 0.18, { Size = UDim2.new(1, 0, 0, baseHeight + maxHeight + 6) })
+                arrow.Text = "⌃"
+                if searchBox then searchBox:CaptureFocus() end
+            else
+                closeOptions()
+            end
+            self:_sound("Click")
+        end)
+        if searchBox then
+            self:_connect(searchBox:GetPropertyChangedSignal("Text"), function()
+                local query = string.lower(searchBox.Text)
+                local matches = 0
+                for _, item in ipairs(optionButtons) do
+                    local isMatch = query == "" or string.find(string.lower(item.Caption), query, 1, true) ~= nil
+                    item.Button.Visible = isMatch
+                    if isMatch then matches += 1 end
+                end
+                if element.EmptyLabel then element.EmptyLabel:Destroy() end
+                if matches == 0 then
+                    element.EmptyLabel = makeText(optionsFrame, "No results", 10, self.Theme.Muted, Enum.Font.Gotham, Enum.TextXAlignment.Center)
+                    element.EmptyLabel.LayoutOrder = 9999
+                    element.EmptyLabel.Size = UDim2.new(1, 0, 0, 26)
+                end
             end)
         end
-        task.wait(0.5)
+        element.Holder.Size = UDim2.new(1, 0, 0, baseHeight)
+
+    elseif kind == "Input" then
+        element.Value = tostring(options.Default or "")
+        local inputBox = create("TextBox", {
+            Text = element.Value, PlaceholderText = options.Placeholder or "Enter text...",
+            ClearTextOnFocus = false, TextSize = 10, Font = Enum.Font.Gotham,
+            TextColor3 = self.Theme.Text, PlaceholderColor3 = self.Theme.Muted,
+            BackgroundColor3 = self.Theme.Surface3, BorderSizePixel = 0,
+            AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -9, 0.5, 0),
+            Size = UDim2.new(0, options.InputWidth or 150, 0, 32),
+            TextXAlignment = Enum.TextXAlignment.Left,
+        }, element.Holder)
+        corner(inputBox, 7); padding(inputBox, 8, 8, 0, 0)
+        element.Input = inputBox
+        function element:_setValue(value, silent)
+            self.Value = tostring(value or "")
+            inputBox.Text = self.Value
+            if not silent then self:_callback(self.Value) end
+            return true
+        end
+        function element:_updateVisual() inputBox.BackgroundColor3 = self.Library.Theme.Surface3; inputBox.TextColor3 = self.Library.Theme.Text end
+        self:_connect(inputBox.FocusLost, function(enterPressed)
+            local value = inputBox.Text
+            if options.NumericOnly then
+                local number = tonumber(value)
+                if not number then
+                    self:Notify({ Title = "Invalid number", Content = "Please enter a valid number.", Type = "Error" })
+                    inputBox.Text = tostring(element.Value)
+                    return
+                end
+                value = number
+            end
+            element.Value = value
+            element:_callback(value)
+        end)
+
+    elseif kind == "Keybind" then
+        element.KeyCode = keyCodeFromName(options.Default or "Unknown")
+        element.KeyName = element.KeyCode.Name
+        element.Modifiers = normalizeModifiers(options.Modifiers)
+        element.Mode = options.Mode or "Toggle"
+        element.Active = false
+        local bindButton = create("TextButton", {
+            Text = element.KeyName == "Unknown" and "Set key" or element.KeyName,
+            TextSize = 10, Font = Enum.Font.GothamBold, TextColor3 = self.Theme.Text,
+            BackgroundColor3 = self.Theme.Surface3, BorderSizePixel = 0,
+            AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -9, 0.5, 0),
+            Size = UDim2.fromOffset(92, 31), AutoButtonColor = false,
+        }, element.Holder)
+        corner(bindButton, 7)
+        local modeButton = create("TextButton", { Text = element.Mode, TextSize = 8, Font = Enum.Font.GothamBold, TextColor3 = self.Theme.Muted, BackgroundTransparency = 1, Position = UDim2.new(1, -110, 0, 3), Size = UDim2.fromOffset(90, 13), AutoButtonColor = false }, element.Holder)
+        element.BindButton = bindButton
+        function element:_updateBindText()
+            local prefix = #self.Modifiers > 0 and (table.concat(self.Modifiers, "+") .. "+") or ""
+            bindButton.Text = prefix .. self.KeyName
+        end
+        function element:_updateVisual()
+            bindButton.BackgroundColor3 = self.Active and self.Library.Theme.AccentDark or self.Library.Theme.Surface3
+        end
+        function element:_callback(value)
+            if type(self.Options.Callback) == "function" then
+                local ok, err = pcall(self.Options.Callback, value, self)
+                if not ok then self.Library:Notify({ Title = "Callback error", Content = tostring(err), Type = "Error" }) end
+            end
+        end
+        function element:_setValue(value, silent)
+            if value == nil then return false end
+            local key = keyCodeFromName(type(value) == "table" and value.Key or value)
+            local mods = type(value) == "table" and value.Modifiers or {}
+            local conflict = self.Library:_findConflict(key, mods, self)
+            if conflict then self.Library:Notify({ Title = "Keybind conflict", Content = "Already used by " .. conflict, Type = "Error" }); return false end
+            self.KeyCode, self.KeyName, self.Modifiers = key, key.Name, normalizeModifiers(mods)
+            self:_updateBindText()
+            if not silent then self:_callback(self.KeyName) end
+            return true
+        end
+        function element:SetMode(mode)
+            if mode ~= "Hold" and mode ~= "Toggle" then return false end
+            self.Mode = mode; self.Options.Mode = mode; modeButton.Text = mode; return true
+        end
+        self:_connect(bindButton.Activated, function()
+            if self._keybindListening then return end
+            self._keybindListening = element
+            bindButton.Text = "Press key..."
+        end)
+        self:_connect(modeButton.Activated, function()
+            element:SetMode(element.Mode == "Toggle" and "Hold" or "Toggle")
+        end)
+        local initialConflict = self:_findConflict(element.KeyCode, element.Modifiers, element)
+        if initialConflict then
+            element.KeyCode = Enum.KeyCode.Unknown
+            element.KeyName = "Unknown"
+            self:Notify({ Title = "Keybind conflict", Content = "Default shortcut conflicts with " .. initialConflict .. ". Set another key.", Type = "Warning" })
+        end
+        table.insert(self.Keybinds, element)
+        element:_updateBindText()
+        self:_refreshKeybindOverlay()
+
+    elseif kind == "Colorpicker" then
+        element.Value = typeof(options.Default) == "Color3" and options.Default or self.Theme.Accent
+        local preview = create("TextButton", {
+            Text = "", AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -10, 0.5, 0),
+            Size = UDim2.fromOffset(44, 28), BackgroundColor3 = element.Value, BorderSizePixel = 0, AutoButtonColor = false,
+        }, element.Holder)
+        corner(preview, 7); stroke(preview, self.Theme.Border, 0, 1)
+        local popup = create("Frame", { Visible = false, Position = UDim2.new(1, -190, 1, 4), Size = UDim2.fromOffset(180, 95), BackgroundColor3 = self.Theme.Surface3, BorderSizePixel = 0, ZIndex = 40 }, element.Holder)
+        corner(popup, 8); stroke(popup, self.Theme.Border, 0, 1)
+        local hex = create("TextBox", { Text = "#" .. element.Value:ToHex(), PlaceholderText = "#RRGGBB", Position = UDim2.fromOffset(8, 8), Size = UDim2.new(1, -16, 0, 28), BackgroundColor3 = self.Theme.Surface, TextColor3 = self.Theme.Text, PlaceholderColor3 = self.Theme.Muted, Font = Enum.Font.Gotham, TextSize = 10, BorderSizePixel = 0, ZIndex = 41 }, popup)
+        corner(hex, 6); padding(hex, 7, 7, 0, 0)
+        local presets = { Color3.fromRGB(68,205,232), Color3.fromRGB(133,119,255), Color3.fromRGB(76,201,140), Color3.fromRGB(245,190,85), Color3.fromRGB(244,102,112), Color3.fromRGB(245,245,245) }
+        local presetHolder = create("Frame", { Position = UDim2.fromOffset(8, 47), Size = UDim2.new(1, -16, 0, 30), BackgroundTransparency = 1, ZIndex = 41 }, popup)
+        local presetLayout = listLayout(presetHolder, Enum.FillDirection.Horizontal, 5)
+        presetLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+        for _, color in ipairs(presets) do
+            local swatch = create("TextButton", { Text = "", Size = UDim2.fromOffset(23, 23), BackgroundColor3 = color, BorderSizePixel = 0, AutoButtonColor = false, ZIndex = 42 }, presetHolder)
+            corner(swatch, 6)
+            self:_connect(swatch.Activated, function() element:SetValue(color); hex.Text = "#" .. color:ToHex() end)
+        end
+        function element:_setValue(value, silent)
+            local color = tableToColor(value)
+            self.Value = color; preview.BackgroundColor3 = color; hex.Text = "#" .. color:ToHex()
+            if not silent then self:_callback(color) end
+            return true
+        end
+        function element:_updateVisual() preview.BackgroundColor3 = self.Value end
+        self:_connect(preview.Activated, function() popup.Visible = not popup.Visible end)
+        self:_connect(hex.FocusLost, function()
+            local raw = hex.Text:gsub("#", "")
+            if #raw == 6 then
+                local ok, color = pcall(function() return Color3.fromHex(raw) end)
+                if ok then element:SetValue(color) else hex.Text = "#" .. element.Value:ToHex() end
+            else
+                hex.Text = "#" .. element.Value:ToHex()
+            end
+        end)
     end
-end)
 
--- Refresh dropdown periodically too, in case the PlayerAdded event happens before the
--- dropdown has been created or a player changes their username/display setup.
-local playerRefreshThread = task.spawn(function()
-    while not unloaded do
-        refreshPlayerOptions()
-        task.wait(2)
+    return element
+end
+
+-- Configuration API ---------------------------------------------------------
+function NOVA:_serializeValue(element)
+    local value = element.Value
+    if typeof(value) == "Color3" then return { __type = "Color3", Value = colorToTable(value) } end
+    if typeof(value) == "EnumItem" then return { __type = "EnumItem", Value = value.Name } end
+    if element.Type == "Keybind" then
+        return { __type = "Keybind", Key = element.KeyName, Modifiers = element.Modifiers, Mode = element.Mode }
     end
-end)
+    return value
+end
 
---==============================================================
--- CLEAN UNLOAD
---==============================================================
-local function cleanupRuntime()
-    if unloaded then return end
-    unloaded = true
-    setStatus("Unloaded")
-
-    for index = #managedStops, 1, -1 do
-        local stop = managedStops[index]
-        pcall(stop)
+function NOVA:ExportConfig()
+    local data = { Version = self.Version, ThemeAccent = colorToTable(self.Theme.Accent), Elements = {} }
+    for index, element in ipairs(self.Elements) do
+        local id = element.Options.ConfigId or element.Options.Title or (element.Type .. "_" .. index)
+        if element.Type ~= "Button" and element.Type ~= "Label" and element.Type ~= "Paragraph" and element.Type ~= "Divider" then
+            data.Elements[tostring(id)] = self:_serializeValue(element)
+        end
     end
-    table.clear(managedStops)
+    return HttpService:JSONEncode(data)
+end
 
-    for _, connection in ipairs(runtimeConnections) do
+function NOVA:ImportConfig(json, silent)
+    local ok, data = pcall(function() return HttpService:JSONDecode(json) end)
+    if not ok or type(data) ~= "table" or type(data.Elements) ~= "table" then
+        self:Notify({ Title = "Invalid config", Content = "The configuration data could not be read.", Type = "Error" })
+        return false
+    end
+    for index, element in ipairs(self.Elements) do
+        local id = tostring(element.Options.ConfigId or element.Options.Title or (element.Type .. "_" .. index))
+        local value = data.Elements[id]
+        if value ~= nil then
+            if type(value) == "table" and value.__type == "Color3" then
+                element:SetValue(tableToColor(value.Value), true)
+            elseif type(value) == "table" and value.__type == "Keybind" then
+                element:SetValue({ Key = value.Key, Modifiers = value.Modifiers }, true)
+                if element.SetMode and value.Mode then element:SetMode(value.Mode) end
+            else
+                element:SetValue(value, true)
+            end
+        end
+    end
+    if data.ThemeAccent then self:SetAccent(tableToColor(data.ThemeAccent)) end
+    if not silent then self:Notify({ Title = "Config loaded", Content = "Configuration imported successfully.", Type = "Success" }) end
+    return true
+end
+
+function NOVA:_storeSave(name, json)
+    self.ConfigCache[name] = json
+    if self.ConfigStore and type(self.ConfigStore.Save) == "function" then
+        local ok, result = pcall(self.ConfigStore.Save, name, json)
+        if not ok or result == false then return false end
+    end
+    return true
+end
+
+function NOVA:_storeLoad(name)
+    if self.ConfigStore and type(self.ConfigStore.Load) == "function" then
+        local ok, result = pcall(self.ConfigStore.Load, name)
+        if ok and result then return result end
+    end
+    return self.ConfigCache[name]
+end
+
+function NOVA:SaveConfig(name)
+    name = tostring(name or "Default")
+    if name == "" then return false end
+    local success = self:_storeSave(name, self:ExportConfig())
+    if success then self:Notify({ Title = "Config saved", Content = name .. " saved for this session / configured store.", Type = "Success" }) end
+    return success
+end
+
+function NOVA:LoadConfig(name)
+    name = tostring(name or "Default")
+    local json = self:_storeLoad(name)
+    if not json then
+        self:Notify({ Title = "Config not found", Content = name, Type = "Warning" })
+        return false
+    end
+    return self:ImportConfig(json)
+end
+
+function NOVA:DeleteConfig(name)
+    name = tostring(name or "Default")
+    self.ConfigCache[name] = nil
+    if self.ConfigStore and type(self.ConfigStore.Delete) == "function" then
+        local ok, result = pcall(self.ConfigStore.Delete, name)
+        if not ok or result == false then return false end
+    end
+    self:Notify({ Title = "Config deleted", Content = name, Type = "Success" })
+    return true
+end
+
+function NOVA:RenameConfig(oldName, newName)
+    oldName, newName = tostring(oldName), tostring(newName)
+    local data = self:_storeLoad(oldName)
+    if not data or newName == "" then return false end
+    if not self:_storeSave(newName, data) then return false end
+    self:DeleteConfig(oldName)
+    return true
+end
+
+function NOVA:ListConfigs()
+    local result, seen = {}, {}
+    for name in pairs(self.ConfigCache) do table.insert(result, name); seen[name] = true end
+    if self.ConfigStore and type(self.ConfigStore.List) == "function" then
+        local ok, list = pcall(self.ConfigStore.List)
+        if ok and type(list) == "table" then
+            for _, name in ipairs(list) do
+                if not seen[tostring(name)] then table.insert(result, tostring(name)); seen[tostring(name)] = true end
+            end
+        end
+    end
+    table.sort(result)
+    return result
+end
+
+function NOVA:CreateConfigTab()
+    local tab = self:AddTab({ Title = "Config", Name = "Config", Icon = "⚙", Internal = true })
+    local section = tab:AddSection({ Title = "Configuration Manager" })
+    local nameInput = section:AddInput({ Title = "Config Name", Placeholder = "Enter config name", Default = "Default", ConfigId = "__config_name" })
+    local selectedInput = section:AddDropdown({ Title = "Saved Configurations", Options = self:ListConfigs(), Searchable = true, ConfigId = "__config_selected" })
+    section:AddButton({ Title = "Save Configuration", ButtonText = "Save", Callback = function() self:SaveConfig(nameInput:GetValue()) ; selectedInput:Refresh(self:ListConfigs()) end })
+    section:AddButton({ Title = "Load Selected", ButtonText = "Load", Callback = function() self:LoadConfig(selectedInput:GetValue()) end })
+    section:AddToggle({ Title = "Auto Load Selected Config", Default = self.Options.AutoLoadConfig ~= nil, Callback = function(enabled)
+        self.Options.AutoLoadConfig = enabled and selectedInput:GetValue() or nil
+    end })
+    section:AddButton({ Title = "Delete Selected", ButtonText = "Delete", Callback = function()
+        local selected = selectedInput:GetValue()
+        if selected then
+            self:DeleteConfig(selected)
+            selectedInput:Refresh(self:ListConfigs())
+        else
+            self:Notify({ Title = "No config selected", Content = "Choose a configuration first.", Type = "Warning" })
+        end
+    end })
+    section:AddButton({ Title = "Rename Selected Config", ButtonText = "Rename", Callback = function()
+        local selected = selectedInput:GetValue()
+        local newName = nameInput:GetValue()
+        if selected and newName and newName ~= "" then
+            if self:RenameConfig(selected, newName) then
+                selectedInput:Refresh(self:ListConfigs())
+                self:Notify({ Title = "Config renamed", Content = selected .. " → " .. newName, Type = "Success" })
+            end
+        else
+            self:Notify({ Title = "Missing config name", Content = "Select a config and enter its new name.", Type = "Warning" })
+        end
+    end })
+    local exportSection = tab:AddSection({ Title = "Import / Export" })
+    local jsonInput = exportSection:AddInput({ Title = "JSON Data", Placeholder = "Paste exported JSON...", InputWidth = 260 })
+    exportSection:AddButton({ Title = "Export Current Config", ButtonText = "Export", Callback = function() jsonInput:SetValue(self:ExportConfig()) end })
+    exportSection:AddButton({ Title = "Import JSON", ButtonText = "Import", Callback = function() self:ImportConfig(jsonInput:GetValue()) end })
+    if self.Options.AutoLoadConfig then self:LoadConfig(self.Options.AutoLoadConfig) end
+    return tab
+end
+
+function NOVA:Unload()
+    if self.Unloaded then return end
+    self.Unloaded = true
+    for _, connection in ipairs(self.Connections) do
         pcall(function() connection:Disconnect() end)
     end
-    table.clear(runtimeConnections)
-
-    if floatGui and floatGui.Parent then
-        pcall(function() floatGui:Destroy() end)
+    table.clear(self.Connections)
+    for _, instance in ipairs(self.Instances) do
+        pcall(function() if instance and instance.Parent then instance:Destroy() end end)
     end
-    local notifications = PlayerGui:FindFirstChild("NOVA_Notifications")
-    if notifications then
-        pcall(function() notifications:Destroy() end)
-    end
-
-    if statusThread then pcall(task.cancel, statusThread) end
-    if playerRefreshThread then pcall(task.cancel, playerRefreshThread) end
+    table.clear(self.Instances)
+    if self.Gui and self.Gui.Parent then self.Gui:Destroy() end
 end
 
-if Window.Gui then
-    trackConnection(Window.Gui.Destroying:Connect(cleanupRuntime))
+function NOVA:CreateSettingsTab()
+    local tab = self:AddTab({ Title = "Settings", Name = "Settings", Icon = "⚙", Internal = true })
+    local appearance = tab:AddSection({ Title = "Appearance" })
+    appearance:AddDropdown({
+        Title = "Theme", Options = { "Dark", "Midnight", "Light" }, Default = "Dark", Searchable = false,
+        Callback = function(value) self:SetTheme(value) end,
+    })
+    appearance:AddToggle({ Title = "RGB / Chroma Accent", Default = false, Callback = function(value) self:SetChroma(value) end })
+    local general = tab:AddSection({ Title = "General" })
+    general:AddToggle({ Title = "Mute UI Sounds", Default = self.Muted, Callback = function(value) self:SetMuted(value) end })
+    general:AddInput({ Title = "UI Toggle Key (name)", Default = self.ToggleKey.Name, Placeholder = "RightShift", InputWidth = 110, Callback = function(value)
+        local key = keyCodeFromName(value)
+        if key ~= Enum.KeyCode.Unknown then self:SetToggleKey(key) end
+    end })
+    return tab
 end
 
---==============================================================
--- CONFIG MANAGER (persistent player settings)
--- Saves/loads all registered NOVA flags and the current Accent.
--- Config files are stored by the library in NOVA/Configs.
---==============================================================
-local ConfigSection, ConfigControls = Library:CreateConfigSection(Window, {
-    Title = "Config Manager",
-    DefaultName = "default",
-    -- Set AutoLoad = "default" to automatically restore this config on startup.
-    -- It is off by default so saved enabled toggles do not start unexpectedly.
-    AutoLoad = false,
-})
+-- Constructor and convenience methods --------------------------------------
+function NOVA:CreateWindow(options)
+    -- Allows both Library:CreateWindow({...}) and NOVA.new({...}):CreateWindow({...}).
+    options = options or {}
+    self.Options = merge(self.Options, options)
+    self.ToggleKey = keyCodeFromName(options.ToggleKey or self.Options.ToggleKey or "RightShift")
+    if options.Title and self.Title then self.Title.Text = options.Title end
+    if options.Subtitle and self.Subtitle then self.Subtitle.Text = options.Subtitle end
+    if options.Theme then self:ApplyTheme(options.Theme) end
+    if options.CreateConfigTab ~= false and not self._configTabCreated then
+        self._configTabCreated = true
+        self:CreateConfigTab()
+    end
+    if options.CreateSettingsTab ~= false and not self._settingsTabCreated then
+        self._settingsTabCreated = true
+        self:CreateSettingsTab()
+    end
+    return self
+end
 
-safeNotify("NOVA v3.2", "Trash Titanic controls loaded with Config Manager.", 3, "success")
-setStatus("Ready")
+function NOVA:CreateWindowLegacy(options)
+    return self:CreateWindow(options)
+end
 
--- The library's own close button calls Window:Destroy(). The Destroying event above
--- automatically disables active toggles, disconnects listeners and removes float UI.
+function NOVA:CreateLibrary(options)
+    return NOVA.new(options)
+end
+
+-- Module entry point. Require this ModuleScript and call Library.new(...).
+local exported = {}
+local function buildLibrary(options)
+    local library = NOVA.new(options)
+    library:CreateWindow(options or {})
+    return library
+end
+exported.new = buildLibrary
+exported.Create = buildLibrary
+exported.CreateWindow = function(first, second)
+    -- Supports both Library.CreateWindow({...}) and Library:CreateWindow({...}).
+    return buildLibrary(second or first)
+end
+exported.Version = NOVA.Version
+exported.Themes = THEMES
+
+return exported
