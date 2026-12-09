@@ -320,8 +320,9 @@ local function serializeConfigValue(value, seen)
     local valueType = typeof(value)
     if valueType == "Color3" then
         return { __NOVAType = "Color3", R = value.R, G = value.G, B = value.B }
-    elseif valueType == "EnumItem" then
-        return { __NOVAType = "EnumItem", EnumType = value.EnumType.Name, Name = value.Name }
+		elseif valueType == "EnumItem" then
+    local enumTypeName = tostring(value.EnumType):gsub("Enum%.", "")
+    return { __NOVAType = "EnumItem", EnumType = enumTypeName, Name = value.Name }
     elseif valueType == "Vector2" then
         return {__NOVAType = "Vector2", X = value.X, Y = value.Y}
     elseif valueType == "Vector3" then
@@ -364,11 +365,12 @@ local function deserializeConfigValue(value)
             math.clamp(tonumber(value.G) or 0, 0, 1),
             math.clamp(tonumber(value.B) or 0, 0, 1)
         )
-    elseif marker == "EnumItem" then
-        local ok, enumItem = pcall(function()
-            return Enum[value.EnumType][value.Name]
-        end)
-        return ok and enumItem or nil
+elseif marker == "EnumItem" then
+    local ok, enumItem = pcall(function()
+        local enumTypeName = tostring(value.EnumType):gsub("Enum%.", "")
+        return Enum[enumTypeName][value.Name]
+    end)
+    return ok and enumItem or nil
     elseif marker == "Vector2" then
         return Vector2.new(tonumber(value.X) or 0, tonumber(value.Y) or 0)
     elseif marker == "Vector3" then
@@ -2177,24 +2179,37 @@ function Library:CreateWindow(title, options)
             bindButton.Position = UDim2.new(1, -94, 0.5, -13)
             bindButton.TextSize = 11
 
-            local function formatBindText()
-                local k = bindData.Key
-                if not k or k == Enum.KeyCode.Unknown then return "None" end
-                local keyName = tostring(k.Name or k)
-                    :gsub("MouseButton", "MB")
-                    :gsub("LeftShift", "LShift")
-                    :gsub("RightShift", "RShift")
-                    :gsub("LeftControl", "LCtrl")
-                    :gsub("RightControl", "RCtrl")
-                if bindData.Modifier then
-                    local modName = bindData.Modifier.Name
-                        :gsub("Left", "")
-                        :gsub("Right", "")
-                        :gsub("Control", "Ctrl")
-                    return modName .. "+" .. keyName
-                end
-                return keyName
-            end
+local function formatBindText()
+    local k = bindData.Key
+    if not k or k == Enum.KeyCode.Unknown then return "None" end
+    
+    local keyName
+    if typeof(k) == "EnumItem" then
+        keyName = tostring(k.Name)
+    elseif type(k) == "table" and k.Name then
+        keyName = tostring(k.Name)
+    else
+        keyName = tostring(k)
+    end
+    
+    keyName = keyName:gsub("MouseButton", "MB")
+        :gsub("LeftShift", "LShift")
+        :gsub("RightShift", "RShift")
+        :gsub("LeftControl", "LCtrl")
+        :gsub("RightControl", "RCtrl")
+
+    if bindData.Modifier then
+        local modName
+        if typeof(bindData.Modifier) == "EnumItem" then
+            modName = tostring(bindData.Modifier.Name)
+        else
+            modName = tostring(bindData.Modifier)
+        end
+        modName = modName:gsub("Left", ""):gsub("Right", ""):gsub("Control", "Ctrl")
+        return modName .. "+" .. keyName
+    end
+    return keyName
+end
 
             bindButton.Text = formatBindText()
 
