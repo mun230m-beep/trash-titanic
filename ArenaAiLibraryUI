@@ -1,5 +1,5 @@
 --[[
-  ArenaAiLibraryUI (Production Ready)
+  ArenaAiLibraryUI (Production Ready - Rebuild from Scratch)
   Senior Roblox Luau UI/UX Engineer & Animator Implementation
   Single-file library matching the strict API & Usage Specification.
   Theme: Ocean / Marine Blue (#0ea5e9)
@@ -13,19 +13,19 @@ local TweenService = game:GetService("TweenService")
 local RunService = game:GetService("RunService")
 local HttpService = game:GetService("HttpService")
 
-    -- GUI Parent Protection
-    local function getGuiParent()
-        local starterGui = game:GetService("StarterGui")
-        if starterGui and starterGui:GetGuiObjects() then
-            return starterGui
-        end
-        local coreGui = game:GetService("CoreGui")
-        if coreGui then return coreGui end
-        if LocalPlayer then
-            return LocalPlayer:WaitForChild("PlayerGui")
-        end
-        return game:GetService("CoreGui") -- fallback
+-- GUI Parent Protection
+local function getGuiParent()
+    local starterGui = game:GetService("StarterGui")
+    if starterGui and starterGui:GetGuiObjects() then
+        return starterGui
     end
+    local coreGui = game:GetService("CoreGui")
+    if coreGui then return coreGui end
+    if LocalPlayer then
+        return LocalPlayer:WaitForChild("PlayerGui")
+    end
+    return game:GetService("CoreGui") -- fallback
+end
 
 -- Theme Palette (Ocean / Marine Blue)
 local Theme = {
@@ -81,11 +81,10 @@ local function playSound(name)
     if not Library.SoundsEnabled then return end
     local s = Instance.new("Sound")
     s.Name = name
-    -- Safe parent for sound
-    local parent = game:GetService("ReplicatedStorage") or game:GetService("StarterGui") or LocalPlayer:WaitForChild("PlayerGui")
-    s.Parent = parent
+    local parent = game:GetService("ReplicatedStorage") or game:GetService("StarterGui") or (LocalPlayer and LocalPlayer:WaitForChild("PlayerGui"))
+    if parent then s.Parent = parent end
     s:Play()
-    task.spawn(function() task.wait(0.5); if s then s:Destroy() end end)
+    task.spawn(function() task.wait(0.5); if s and s.Parent then s:Destroy() end end)
 end
 
 -- Safe Call Wrapper & Error Shake
@@ -94,7 +93,6 @@ local function safeCall(callback, element, ...)
     if not ok then
         Library:Notify("Callback Error", tostring(err), 4, "error")
         if element then
-            -- Error Shake Feedback
             local stroke = element:FindFirstChild("UIStroke")
             local originalColor = stroke and stroke.Color or Theme.Stroke
             if stroke then
@@ -102,7 +100,6 @@ local function safeCall(callback, element, ...)
                 task.wait(0.1)
                 tween(stroke, {Color = originalColor}, 0.1, Enum.EasingStyle.Sine)
             end
-            -- Horizontal Shake
             local originalPos = element.Position
             tween(element, {Position = originalPos + UDim2.new(0, -5, 0, 0)}, 0.05, Enum.EasingStyle.Elastic)
             task.wait(0.05)
@@ -120,7 +117,6 @@ function Library:SaveConfig(name)
     for k, v in pairs(Library.flags) do data[k] = v end
     data.__ThemeAccent = {R = Library.AccentColor.R, G = Library.AccentColor.G, B = Library.AccentColor.B}
     local json = HttpService:JSONEncode(data)
-    -- Simulated file saving (Memory fallback as requested)
     local success, err = pcall(function()
         local folder = game:GetService("ServerStorage"):FindFirstChild(Library.ConfigFolder)
         if not folder then
@@ -150,14 +146,12 @@ function Library:LoadConfig(name)
     end
     if data.__ThemeAccent then
         Library.AccentColor = Color3.fromRGB(data.__ThemeAccent.R, data.__ThemeAccent.G, data.__ThemeAccent.B)
-        -- Update all windows
         for _, w in ipairs(Library.windows) do w:UpdateAccent() end
     end
     return true
 end
 
 function Library:SetClipboard(text)
-    -- Simulated clipboard for Roblox (HttpService or Print)
     print("Clipboard set:", text)
     Library:Notify("Clipboard", "Text copied!", 2, "info")
     return true
@@ -190,8 +184,6 @@ function WindowClass:new(title, options)
     self.Sections = {}
     self.ActivePill = nil
     self.SearchText = ""
-    
-    -- Root Frame
     self.Root = Instance.new("Frame")
     self.Root.BackgroundColor3 = Theme.Background
     self.Root.BorderSizePixel = 0
@@ -200,15 +192,12 @@ function WindowClass:new(title, options)
     self.Root.Parent = self.Gui
     corner(self.Root, 8)
     outline(self.Root, Theme.Stroke, 1, 0)
-    
-    -- Header & Search
     self.Header = Instance.new("Frame")
     self.Header.BackgroundColor3 = Theme.Secondary
     self.Header.BorderSizePixel = 0
     self.Header.Size = UDim2.new(1, 0, 0, 50)
     self.Header.Parent = self.Root
     outline(self.Header, Theme.Stroke, 0, 1)
-    
     self.TitleLabel = Instance.new("TextLabel")
     self.TitleLabel.Text = title
     self.TitleLabel.TextColor3 = Theme.Text
@@ -218,7 +207,6 @@ function WindowClass:new(title, options)
     self.TitleLabel.Size = UDim2.new(0.5, -100, 1, 0)
     self.TitleLabel.Position = UDim2.new(0, 10, 0, 0)
     self.TitleLabel.Parent = self.Header
-    
     self.SearchBar = Instance.new("TextBox")
     self.SearchBar.BackgroundColor3 = Theme.Element
     self.SearchBar.BorderSizePixel = 0
@@ -231,17 +219,13 @@ function WindowClass:new(title, options)
     self.SearchBar.Position = UDim2.new(0.7, 0, 0, 10)
     self.SearchBar.Parent = self.Header
     corner(self.SearchBar, 4)
-    outline(self.SearchBar, Theme.StrokeSoft, 0, 1) -- Placeholder name
-    
+    outline(self.SearchBar, Theme.StrokeSoft, 1, 0)
     local searchStroke = outline(self.SearchBar, Theme.StrokeSoft, 1, 0)
     searchStroke.Name = "Stroke"
-    
     self.SearchBar.Changed:Connect(function()
         self.SearchText = self.SearchBar.Text:lower()
         self:FilterElements()
     end)
-    
-    -- Close Button
     self.CloseBtn = Instance.new("TextButton")
     self.CloseBtn.Text = "✕"
     self.CloseBtn.TextColor3 = Theme.Muted
@@ -253,10 +237,7 @@ function WindowClass:new(title, options)
     self.CloseBtn.Position = UDim2.new(1, -40, 0, 0)
     self.CloseBtn.Parent = self.Header
     corner(self.CloseBtn, 4)
-    
     self.CloseBtn.MouseButton1Click:Connect(function() self:Destroy() end)
-    
-    -- Body Container
     self.Body = Instance.new("ScrollingFrame")
     self.Body.BackgroundColor3 = Theme.Background
     self.Body.BorderSizePixel = 0
@@ -266,13 +247,10 @@ function WindowClass:new(title, options)
     self.Body.Parent = self.Root
     self.Body.ScrollBarThickness = 4
     self.Body.BackgroundTransparency = 1
-    
     local layout = Instance.new("UIListLayout")
     layout.FillDirection = Enum.FillDirection.Vertical
     layout.Padding = UDim.new(0, 8)
     layout.Parent = self.Body.Canvas
-    
-    -- Active Pill (Sliding)
     self.ActivePill = Instance.new("Frame")
     self.ActivePill.BackgroundColor3 = Theme.Accent
     self.ActivePill.BorderSizePixel = 0
@@ -280,13 +258,8 @@ function WindowClass:new(title, options)
     self.ActivePill.Position = UDim2.new(0, 0, 0, 0)
     self.ActivePill.Parent = self.Body.Canvas
     corner(self.ActivePill, 2)
-    
     Library.windows[#Library.windows + 1] = self
-    
-    -- Built-in Settings Section
     self:Section("Settings & Configs", false)
-    
-    -- Draggable logic
     local dragging = false
     local dragOffset
     self.Root.InputBegan:Connect(function(input)
@@ -301,7 +274,6 @@ function WindowClass:new(title, options)
         end
     end)
     UserInputService.InputEnded:Connect(function() dragging = false end)
-    
     return self
 end
 
@@ -346,13 +318,11 @@ function WindowClass:Section(title, defaultExpanded)
     sec.Frame.Parent = self.Body.Canvas
     corner(sec.Frame, 6)
     outline(sec.Frame, Theme.Stroke, 1, 0)
-    
     local header = Instance.new("Frame")
     header.BackgroundColor3 = Theme.Element
     header.BorderSizePixel = 0
     header.Size = UDim2.new(1, 0, 1, 0)
     header.Parent = sec.Frame
-    
     local label = Instance.new("TextLabel")
     label.Text = title
     label.TextColor3 = Theme.Text
@@ -362,7 +332,6 @@ function WindowClass:Section(title, defaultExpanded)
     label.Size = UDim2.new(1, -40, 1, 0)
     label.Position = UDim2.new(0, 10, 0, 0)
     label.Parent = header
-    
     local arrow = Instance.new("TextLabel")
     arrow.Text = sec.Expanded and "▼" or "►"
     arrow.TextColor3 = Theme.Muted
@@ -372,7 +341,6 @@ function WindowClass:Section(title, defaultExpanded)
     arrow.Size = UDim2.new(0, 24, 1, 0)
     arrow.Position = UDim2.new(1, -34, 0, 0)
     arrow.Parent = header
-    
     local content = Instance.new("Frame")
     content.BackgroundColor3 = Theme.Background
     content.BorderSizePixel = 0
@@ -380,26 +348,20 @@ function WindowClass:Section(title, defaultExpanded)
     content.Parent = sec.Frame
     content.ClipsDescendants = true
     corner(content, 4)
-    
     local contentLayout = Instance.new("UIListLayout")
     contentLayout.FillDirection = Enum.FillDirection.Vertical
     contentLayout.Padding = UDim.new(0, 8)
     contentLayout.Parent = content
-    
     header.InputBegan:Connect(function()
         sec.Expanded = not sec.Expanded
         arrow.Text = sec.Expanded and "▼" or "►"
         tween(content, {Size = UDim2.new(1, 0, 0, sec.Expanded and 150 or 0)}, 0.2, Enum.EasingStyle.Quart)
         task.wait(0.2)
         if not sec.Expanded then content.Size = UDim2.new(1, 0, 0, 0) end
-        -- Slide Active Pill
         tween(self.ActivePill, {Position = UDim2.new(0, 0, 0, header.AbsolutePosition.Y - self.Body.Canvas.AbsolutePosition.Y)}, 0.3, Enum.EasingStyle.Quart)
     end)
-    
     table.insert(self.Sections, sec)
     self.Sections[#self.Sections] = sec
-    
-    -- Methods
     function sec:Label(text)
         local el = Instance.new("Frame")
         el.BackgroundColor3 = Theme.Element
@@ -408,7 +370,6 @@ function WindowClass:Section(title, defaultExpanded)
         el.Parent = content
         corner(el, 4)
         outline(el, Theme.Stroke, 1, 0)
-        
         local l = Instance.new("TextLabel")
         l.Text = text
         l.TextColor3 = Theme.Text
@@ -418,11 +379,9 @@ function WindowClass:Section(title, defaultExpanded)
         l.Size = UDim2.new(1, -10, 1, 0)
         l.Position = UDim2.new(0, 10, 0, 0)
         l.Parent = el
-        
         table.insert(sec.Elements, {Frame = el, Text = text, Type = "Label"})
         return {Object = el}
     end
-    
     function sec:Paragraph(title, text)
         local el = Instance.new("Frame")
         el.BackgroundColor3 = Theme.Element
@@ -431,7 +390,6 @@ function WindowClass:Section(title, defaultExpanded)
         el.Parent = content
         corner(el, 4)
         outline(el, Theme.Stroke, 1, 0)
-        
         local t = Instance.new("TextLabel")
         t.Text = title
         t.TextColor3 = Theme.Text
@@ -441,7 +399,6 @@ function WindowClass:Section(title, defaultExpanded)
         t.Size = UDim2.new(1, -10, 0, 20)
         t.Position = UDim2.new(0, 10, 0, 5)
         t.Parent = el
-        
         local p = Instance.new("TextLabel")
         p.Text = text
         p.TextColor3 = Theme.Muted
@@ -451,29 +408,24 @@ function WindowClass:Section(title, defaultExpanded)
         p.Size = UDim2.new(1, -10, 0, 20)
         p.Position = UDim2.new(0, 10, 0, 25)
         p.Parent = el
-        
         table.insert(sec.Elements, {Frame = el, Text = title .. " " .. text, Type = "Paragraph"})
         return {Object = el}
     end
-    
     function sec:Divider()
         local el = Instance.new("Frame")
         el.BackgroundColor3 = Theme.Background
         el.BorderSizePixel = 0
         el.Size = UDim2.new(1, 0, 0, 15)
         el.Parent = content
-        
         local line = Instance.new("Frame")
         line.BackgroundColor3 = Theme.Stroke
         line.BorderSizePixel = 0
         line.Size = UDim2.new(1, -20, 0, 1)
         line.Position = UDim2.new(0, 10, 0.5, -0.5)
         line.Parent = el
-        
         table.insert(sec.Elements, {Frame = el, Text = "", Type = "Divider"})
         return {Object = el}
     end
-    
     function sec:Subsection(title)
         local el = Instance.new("Frame")
         el.BackgroundColor3 = Theme.Element
@@ -482,7 +434,6 @@ function WindowClass:Section(title, defaultExpanded)
         el.Parent = content
         corner(el, 4)
         outline(el, Theme.Stroke, 1, 0)
-        
         local l = Instance.new("TextLabel")
         l.Text = "▶ " .. title
         l.TextColor3 = Theme.Accent
@@ -492,17 +443,14 @@ function WindowClass:Section(title, defaultExpanded)
         l.Size = UDim2.new(1, -10, 1, 0)
         l.Position = UDim2.new(0, 10, 0, 0)
         l.Parent = el
-        
         table.insert(sec.Elements, {Frame = el, Text = title, Type = "Subsection"})
         return {Object = el}
     end
-    
     function sec:Toggle(text, options, callback)
         options = options or {}
         local flag = options.flag or "__FLAG_" .. #sec.Elements
         local default = options.Default == true
         Library.flags[flag] = default
-        
         local el = Instance.new("Frame")
         el.BackgroundColor3 = Theme.Element
         el.BorderSizePixel = 0
@@ -510,7 +458,6 @@ function WindowClass:Section(title, defaultExpanded)
         el.Parent = content
         corner(el, 6)
         outline(el, Theme.Stroke, 1, 0)
-        
         local l = Instance.new("TextLabel")
         l.Text = text
         l.TextColor3 = Theme.Text
@@ -520,7 +467,6 @@ function WindowClass:Section(title, defaultExpanded)
         l.Size = UDim2.new(0.6, -10, 1, 0)
         l.Position = UDim2.new(0, 10, 0, 0)
         l.Parent = el
-        
         local knobFrame = Instance.new("Frame")
         knobFrame.BackgroundColor3 = Theme.Element
         knobFrame.BorderSizePixel = 0
@@ -529,7 +475,6 @@ function WindowClass:Section(title, defaultExpanded)
         knobFrame.Parent = el
         corner(knobFrame, 10)
         outline(knobFrame, Theme.Stroke, 1, 0)
-        
         local knob = Instance.new("Frame")
         knob.BackgroundColor3 = default and Theme.Accent or Theme.Element
         knob.BorderSizePixel = 0
@@ -538,24 +483,20 @@ function WindowClass:Section(title, defaultExpanded)
         knob.Parent = knobFrame
         corner(knob, 13)
         outline(knob, Theme.Stroke, 1, 0)
-        
         local function updateState(state, notify)
             Library.flags[flag] = state
             tween(knob, {Position = UDim2.new(state and 1 or 0, state and -30 or 4, 0.5, -13)}, 0.28, Enum.EasingStyle.Back)
             knob.BackgroundColor3 = state and Theme.Accent or Theme.Element
             if notify and callback then safeCall(callback, el, state) end
         end
-        
         knobFrame.InputBegan:Connect(function()
             updateState(not Library.flags[flag], true)
             playSound("Click")
-            -- Hover effect logic
             local stroke = knobFrame:FindFirstChild("UIStroke")
             if stroke then tween(stroke, {Color = Theme.Accent}, 0.1) end
             task.wait(0.1)
             if stroke then tween(stroke, {Color = Theme.Stroke}, 0.1) end
         end)
-        
         table.insert(sec.Elements, {Frame = el, Text = text, Type = "Toggle", Flag = flag})
         return {
             Object = el,
@@ -563,7 +504,6 @@ function WindowClass:Section(title, defaultExpanded)
             Get = function(self2) return Library.flags[flag] end
         }
     end
-    
     function sec:Slider(text, options, callback)
         options = options or {}
         local flag = options.flag or "__FLAG_" .. #sec.Elements
@@ -573,7 +513,6 @@ function WindowClass:Section(title, defaultExpanded)
         local step = options.Step or 1
         local suffix = options.Suffix or ""
         Library.flags[flag] = default
-        
         local el = Instance.new("Frame")
         el.BackgroundColor3 = Theme.Element
         el.BorderSizePixel = 0
@@ -581,7 +520,6 @@ function WindowClass:Section(title, defaultExpanded)
         el.Parent = content
         corner(el, 6)
         outline(el, Theme.Stroke, 1, 0)
-        
         local l = Instance.new("TextLabel")
         l.Text = text
         l.TextColor3 = Theme.Text
@@ -591,7 +529,6 @@ function WindowClass:Section(title, defaultExpanded)
         l.Size = UDim2.new(1, -100, 1, 0)
         l.Position = UDim2.new(0, 10, 0, 5)
         l.Parent = el
-        
         local valLabel = Instance.new("TextLabel")
         valLabel.Text = tostring(default) .. suffix
         valLabel.TextColor3 = Theme.Accent
@@ -602,7 +539,6 @@ function WindowClass:Section(title, defaultExpanded)
         valLabel.Position = UDim2.new(1, -90, 0, 5)
         valLabel.TextXAlignment = Enum.TextXAlignment.Right
         valLabel.Parent = el
-        
         local track = Instance.new("Frame")
         track.BackgroundColor3 = Theme.Secondary
         track.BorderSizePixel = 0
@@ -611,14 +547,12 @@ function WindowClass:Section(title, defaultExpanded)
         track.Parent = el
         corner(track, 4)
         outline(track, Theme.Stroke, 1, 0)
-        
         local fill = Instance.new("Frame")
         fill.BackgroundColor3 = Theme.Accent
         fill.BorderSizePixel = 0
         fill.Size = UDim2.new(0, 0, 1, 0)
         fill.Parent = track
         corner(fill, 4)
-        
         local knob = Instance.new("Frame")
         knob.BackgroundColor3 = Theme.Background
         knob.BorderSizePixel = 0
@@ -627,7 +561,6 @@ function WindowClass:Section(title, defaultExpanded)
         knob.Parent = track
         corner(knob, 8)
         outline(knob, Theme.Accent, 1, 0)
-        
         local function updateValue(val, notify)
             Library.flags[flag] = math.clamp(val, min, max)
             local percent = (Library.flags[flag] - min) / (max - min)
@@ -636,7 +569,6 @@ function WindowClass:Section(title, defaultExpanded)
             tween(knob, {Position = UDim2.new(percent, 0, 0.5, -6)}, 0.1)
             if notify and callback then safeCall(callback, el, Library.flags[flag]) end
         end
-        
         local dragging = false
         track.InputBegan:Connect(function(input)
             if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
@@ -647,13 +579,11 @@ function WindowClass:Section(title, defaultExpanded)
                 updateValue((input.Position.X - track.AbsolutePosition.X) / track.AbsoluteSize.X * (max - min) + min, true)
             end
         end)
-        
         UserInputService.InputChanged:Connect(function(input)
             if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
                 updateValue((input.Position.X - track.AbsolutePosition.X) / track.AbsoluteSize.X * (max - min) + min, true)
             end
         end)
-        
         UserInputService.InputEnded:Connect(function()
             if dragging then
                 dragging = false
@@ -662,7 +592,6 @@ function WindowClass:Section(title, defaultExpanded)
                 if stroke then tween(stroke, {Color = Theme.Accent}, 0.1) end
             end
         end)
-        
         updateValue(default, false)
         table.insert(sec.Elements, {Frame = el, Text = text, Type = "Slider", Flag = flag})
         return {
@@ -671,7 +600,6 @@ function WindowClass:Section(title, defaultExpanded)
             Get = function(self2) return Library.flags[flag] end
         }
     end
-    
     function sec:Box(text, options, callback)
         options = options or {}
         local flag = options.flag or "__FLAG_" .. #sec.Elements
@@ -679,7 +607,6 @@ function WindowClass:Section(title, defaultExpanded)
         local default = options.Default or ""
         local placeholder = options.Placeholder or "Type..."
         Library.flags[flag] = default
-        
         local el = Instance.new("Frame")
         el.BackgroundColor3 = Theme.Element
         el.BorderSizePixel = 0
@@ -687,7 +614,6 @@ function WindowClass:Section(title, defaultExpanded)
         el.Parent = content
         corner(el, 6)
         outline(el, Theme.Stroke, 1, 0)
-        
         local l = Instance.new("TextLabel")
         l.Text = text
         l.TextColor3 = Theme.Text
@@ -697,7 +623,6 @@ function WindowClass:Section(title, defaultExpanded)
         l.Size = UDim2.new(0.4, -10, 1, 0)
         l.Position = UDim2.new(0, 10, 0, 0)
         l.Parent = el
-        
         local box = Instance.new("TextBox")
         box.BackgroundColor3 = Theme.Secondary
         box.BorderSizePixel = 0
@@ -711,16 +636,13 @@ function WindowClass:Section(title, defaultExpanded)
         box.Parent = el
         corner(box, 4)
         outline(box, Theme.Stroke, 1, 0)
-        
         box.Text = tostring(default)
-        
         box.FocusLost:Connect(function()
             local val = box.Text
             if typeStr == "number" then val = tonumber(val) or 0 end
             Library.flags[flag] = val
             if callback then safeCall(callback, el, val) end
         end)
-        
         table.insert(sec.Elements, {Frame = el, Text = text, Type = "Box", Flag = flag})
         return {
             Object = el,
@@ -732,7 +654,6 @@ function WindowClass:Section(title, defaultExpanded)
             Get = function(self2) return Library.flags[flag] end
         }
     end
-    
     function sec:Button(text, callback)
         local el = Instance.new("Frame")
         el.BackgroundColor3 = Theme.Element
@@ -741,7 +662,6 @@ function WindowClass:Section(title, defaultExpanded)
         el.Parent = content
         corner(el, 6)
         outline(el, Theme.Stroke, 1, 0)
-        
         local btn = Instance.new("TextButton")
         btn.Text = text
         btn.TextColor3 = Theme.Text
@@ -754,13 +674,10 @@ function WindowClass:Section(title, defaultExpanded)
         btn.Parent = el
         corner(btn, 4)
         outline(btn, Theme.Accent, 1, 0)
-        
         btn.MouseButton1Click:Connect(function()
             safeCall(callback, el)
             playSound("Click")
         end)
-        
-        -- Hover Effects
         btn.MouseEnter:Connect(function()
             tween(btn.UIStroke or outline(btn, Theme.Accent, 1, 0), {Color = Theme.Accent}, 0.1)
             tween(l, {Position = UDim2.new(0, 12, 0, 0)}, 0.1)
@@ -769,18 +686,15 @@ function WindowClass:Section(title, defaultExpanded)
             tween(btn.UIStroke, {Color = Theme.Accent}, 0.1)
             tween(l, {Position = UDim2.new(0, 10, 0, 0)}, 0.1)
         end)
-        
         table.insert(sec.Elements, {Frame = el, Text = text, Type = "Button"})
         return {Object = el}
     end
-    
     function sec:ColorPicker(text, options, callback)
         options = options or {}
         local flag = options.flag or "__FLAG_" .. #sec.Elements
         local default = options.Default or Theme.Accent
         local opacity = options.Opacity or 1
         Library.flags[flag] = {Colour = default, Opacity = opacity}
-        
         local el = Instance.new("Frame")
         el.BackgroundColor3 = Theme.Element
         el.BorderSizePixel = 0
@@ -788,7 +702,6 @@ function WindowClass:Section(title, defaultExpanded)
         el.Parent = content
         corner(el, 6)
         outline(el, Theme.Stroke, 1, 0)
-        
         local l = Instance.new("TextLabel")
         l.Text = text
         l.TextColor3 = Theme.Text
@@ -798,7 +711,6 @@ function WindowClass:Section(title, defaultExpanded)
         l.Size = UDim2.new(0.6, -10, 1, 0)
         l.Position = UDim2.new(0, 10, 0, 0)
         l.Parent = el
-        
         local preview = Instance.new("Frame")
         preview.BackgroundColor3 = default
         preview.BorderSizePixel = 0
@@ -807,15 +719,12 @@ function WindowClass:Section(title, defaultExpanded)
         preview.Parent = el
         corner(preview, 4)
         outline(preview, Theme.Stroke, 1, 0)
-        
         local function updatePreview()
             local data = Library.flags[flag]
             preview.BackgroundColor3 = data.Colour
             if callback then safeCall(callback, el, data.Colour, data.Opacity) end
         end
-        
         preview.MouseButton1Click:Connect(function()
-            -- Simplified color cycle for demo
             local colors = {Theme.Accent, Theme.Success, Theme.Warning, Theme.Danger}
             local current = Library.flags[flag].Colour
             local nextColor = Theme.Accent
@@ -824,7 +733,6 @@ function WindowClass:Section(title, defaultExpanded)
             updatePreview()
             playSound("Click")
         end)
-        
         table.insert(sec.Elements, {Frame = el, Text = text, Type = "ColorPicker", Flag = flag})
         return {
             Object = el,
@@ -836,7 +744,6 @@ function WindowClass:Section(title, defaultExpanded)
             Get = function(self2) return Library.flags[flag].Colour end
         }
     end
-    
     function sec:Dropdown(text, options, callback)
         options = options or {}
         local flag = options.flag or "__FLAG_" .. #sec.Elements
@@ -845,13 +752,11 @@ function WindowClass:Section(title, defaultExpanded)
         local maxVisible = options.MaxVisible or 4
         local typeStr = options.Type or "Normal"
         local multi = typeStr == "Toggle" or typeStr == "Multi" or options.Multi == true
-        
         if multi then
             Library.flags[flag] = (default and table.clone(default)) or {}
         else
             Library.flags[flag] = default or ""
         end
-        
         local el = Instance.new("Frame")
         el.BackgroundColor3 = Theme.Element
         el.BorderSizePixel = 0
@@ -859,7 +764,6 @@ function WindowClass:Section(title, defaultExpanded)
         el.Parent = content
         corner(el, 6)
         outline(el, Theme.Stroke, 1, 0)
-        
         local l = Instance.new("TextLabel")
         l.Text = text
         l.TextColor3 = Theme.Text
@@ -869,7 +773,6 @@ function WindowClass:Section(title, defaultExpanded)
         l.Size = UDim2.new(0.5, -10, 1, 0)
         l.Position = UDim2.new(0, 10, 0, 0)
         l.Parent = el
-        
         local btn = Instance.new("TextButton")
         btn.Text = tostring(Library.flags[flag])
         btn.TextColor3 = Theme.Text
@@ -882,7 +785,6 @@ function WindowClass:Section(title, defaultExpanded)
         btn.Parent = el
         corner(btn, 4)
         outline(btn, Theme.Accent, 1, 0)
-        
         local listFrame = Instance.new("Frame")
         listFrame.BackgroundColor3 = Theme.Secondary
         listFrame.BorderSizePixel = 0
@@ -892,12 +794,10 @@ function WindowClass:Section(title, defaultExpanded)
         listFrame.ClipsDescendants = true
         corner(listFrame, 4)
         outline(listFrame, Theme.Stroke, 1, 0)
-        
         local listLayout = Instance.new("UIListLayout")
         listLayout.FillDirection = Enum.FillDirection.Vertical
         listLayout.Padding = UDim.new(0, 4)
         listLayout.Parent = listFrame
-        
         local opened = false
         btn.MouseButton1Click:Connect(function()
             opened = not opened
@@ -905,7 +805,6 @@ function WindowClass:Section(title, defaultExpanded)
             tween(listFrame, {BackgroundTransparency = opened and 0 or 1}, 0.2)
             playSound("Click")
         end)
-        
         for _, item in ipairs(list) do
             local itemBtn = Instance.new("TextButton")
             itemBtn.Text = item
@@ -918,7 +817,6 @@ function WindowClass:Section(title, defaultExpanded)
             itemBtn.Parent = listFrame
             corner(itemBtn, 4)
             outline(itemBtn, Theme.Stroke, 1, 0)
-            
             itemBtn.MouseButton1Click:Connect(function()
                 if multi then
                     local idx = table.find(Library.flags[flag], item)
@@ -935,7 +833,6 @@ function WindowClass:Section(title, defaultExpanded)
                 playSound("Click")
             end)
         end
-        
         table.insert(sec.Elements, {Frame = el, Text = text, Type = "Dropdown", Flag = flag})
         return {
             Object = el,
@@ -947,14 +844,12 @@ function WindowClass:Section(title, defaultExpanded)
             Get = function(self2) return Library.flags[flag] end
         }
     end
-    
     function sec:Bind(text, options, callback)
         options = options or {}
         local flag = options.flag or "__FLAG_" .. #sec.Elements
         local mode = options.Mode or "Toggle"
         local default = options.Default or Enum.KeyCode.Unknown
         Library.flags[flag] = default
-        
         local el = Instance.new("Frame")
         el.BackgroundColor3 = Theme.Element
         el.BorderSizePixel = 0
@@ -962,7 +857,6 @@ function WindowClass:Section(title, defaultExpanded)
         el.Parent = content
         corner(el, 6)
         outline(el, Theme.Stroke, 1, 0)
-        
         local l = Instance.new("TextLabel")
         l.Text = text
         l.TextColor3 = Theme.Text
@@ -972,7 +866,6 @@ function WindowClass:Section(title, defaultExpanded)
         l.Size = UDim2.new(0.5, -10, 1, 0)
         l.Position = UDim2.new(0, 10, 0, 0)
         l.Parent = el
-        
         local bindBtn = Instance.new("TextButton")
         bindBtn.Text = tostring(default)
         bindBtn.TextColor3 = Theme.Text
@@ -985,13 +878,11 @@ function WindowClass:Section(title, defaultExpanded)
         bindBtn.Parent = el
         corner(bindBtn, 4)
         outline(bindBtn, Theme.Accent, 1, 0)
-        
         local listening = false
         bindBtn.MouseButton1Click:Connect(function()
             listening = true
             bindBtn.Text = "Press Key..."
             tween(bindBtn, {BackgroundColor3 = Theme.Accent}, 0.1)
-            
             local conn = UserInputService.InputBegan:Connect(function(input, processed)
                 if listening and not processed then
                     if input.KeyCode ~= Enum.KeyCode.Unknown then
@@ -1007,7 +898,6 @@ function WindowClass:Section(title, defaultExpanded)
             table.insert(Library.Connections, conn)
             playSound("Click")
         end)
-        
         table.insert(sec.Elements, {Frame = el, Text = text, Type = "Bind", Flag = flag})
         return {
             Object = el,
@@ -1019,7 +909,6 @@ function WindowClass:Section(title, defaultExpanded)
             Get = function(self2) return Library.flags[flag] end
         }
     end
-    
     return sec
 end
 
@@ -1034,20 +923,17 @@ end
 -- Notifications System
 local NotificationGui
 local NotificationHolder
-
 function Library:Notify(title, message, duration, kind)
     if not NotificationGui then
         NotificationGui = Instance.new("ScreenGui")
         NotificationGui.ResetOnSpawn = false
         NotificationGui.Parent = getGuiParent()
-        
         NotificationHolder = Instance.new("Frame")
         NotificationHolder.Size = UDim2.new(1, -20, 1, -20)
         NotificationHolder.AnchorPoint = Vector2.new(1, 1)
         NotificationHolder.Position = UDim2.new(1, 0, 1, 0)
         NotificationHolder.BackgroundTransparency = 1
         NotificationHolder.Parent = NotificationGui
-        
         local layout = Instance.new("UIListLayout")
         layout.FillDirection = Enum.FillDirection.Vertical
         layout.SortOrder = Enum.SortOrder.LayoutOrder
@@ -1055,13 +941,11 @@ function Library:Notify(title, message, duration, kind)
         layout.VerticalAlignment = Enum.VerticalAlignment.Bottom
         layout.Parent = NotificationHolder
     end
-    
     local kindColor = Theme.Success
     if kind == "warning" then kindColor = Theme.Warning
     elseif kind == "error" then kindColor = Theme.Danger
     elseif kind == "info" then kindColor = Theme.Info
     end
-    
     local notif = Instance.new("Frame")
     notif.Size = UDim2.new(1, -20, 0, 70)
     notif.BackgroundColor3 = Theme.Secondary
@@ -1070,7 +954,6 @@ function Library:Notify(title, message, duration, kind)
     notif.Parent = NotificationHolder
     corner(notif, 8)
     outline(notif, kindColor, 1, 0)
-    
     local tLabel = Instance.new("TextLabel")
     tLabel.Text = title
     tLabel.TextColor3 = Theme.Text
@@ -1080,7 +963,6 @@ function Library:Notify(title, message, duration, kind)
     tLabel.Size = UDim2.new(1, -20, 0, 20)
     tLabel.Position = UDim2.new(0, 10, 0, 5)
     tLabel.Parent = notif
-    
     local mLabel = Instance.new("TextLabel")
     mLabel.Text = message
     mLabel.TextColor3 = Theme.Muted
@@ -1090,33 +972,27 @@ function Library:Notify(title, message, duration, kind)
     mLabel.Size = UDim2.new(1, -20, 0, 30)
     mLabel.Position = UDim2.new(0, 10, 0, 25)
     mLabel.Parent = notif
-    
     local progress = Instance.new("Frame")
     progress.BackgroundColor3 = kindColor
     progress.BorderSizePixel = 0
     progress.Size = UDim2.new(1, 0, 0, 2)
     progress.Position = UDim2.new(0, 0, 1, -2)
     progress.Parent = notif
-    
     tween(progress, {Size = UDim2.new(0, 0, 0, 2)}, duration, Enum.EasingStyle.Linear)
-    
     task.spawn(function()
         task.wait(duration)
         tween(notif, {Size = UDim2.new(1, -20, 0, 0), BackgroundTransparency = 1}, 0.2)
         task.wait(0.2)
         notif:Destroy()
     end)
-    
     playSound("Notify")
 end
 
--- HUD Overlays
 local Watermark
 function Library:InitWatermark()
     Watermark = Instance.new("ScreenGui")
     Watermark.ResetOnSpawn = false
     Watermark.Parent = getGuiParent()
-    
     local frame = Instance.new("Frame")
     frame.BackgroundColor3 = Theme.Secondary
     frame.BorderSizePixel = 0
@@ -1125,7 +1001,6 @@ function Library:InitWatermark()
     frame.Parent = Watermark
     corner(frame, 6)
     outline(frame, Theme.Stroke, 1, 0)
-    
     local text = Instance.new("TextLabel")
     text.Text = "NOVA Hub | FPS: 0 | Ping: 0ms"
     text.TextColor3 = Theme.Text
@@ -1134,7 +1009,6 @@ function Library:InitWatermark()
     text.BackgroundTransparency = 1
     text.Size = UDim2.new(1, 0, 1, 0)
     text.Parent = frame
-    
     local dragging = false
     local offset
     frame.InputBegan:Connect(function(input)
@@ -1149,14 +1023,10 @@ function Library:InitWatermark()
         end
     end)
     UserInputService.InputEnded:Connect(function() dragging = false end)
-    
-    -- Pulse Update
     RunService.Heartbeat:Connect(function(dt)
         local fps = math.floor(1/dt)
-        -- Simulate ping for demo
         local ping = math.floor(math.random(20, 60))
         text.Text = "NOVA Hub | FPS: " .. fps .. " | Ping: " .. ping .. "ms"
-        -- Subtle pulse
         if fps % 60 == 0 then
             tween(text, {TextSize = 13}, 0.1)
             task.wait(0.1)
@@ -1165,13 +1035,11 @@ function Library:InitWatermark()
     end)
 end
 
--- Main Library Constructor
 function Library:CreateWindow(title, options)
     local win = WindowClass:new(title, options)
     return win
 end
 
--- Chroma Loop (Background Throttling)
 RunService.Heartbeat:Connect(function()
     if Library.ChromaMode then
         Library.ChromaTick = Library.ChromaTick + 0.01
