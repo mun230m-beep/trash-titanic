@@ -1,22 +1,20 @@
-
 local Players = game:GetService("Players")
 local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 local RunService = game:GetService("RunService")
 local HttpService = game:GetService("HttpService")
-
 local Library = {
     flags = {},
     windows = {},
     _configControls = {},
     ConfigFolder = "NOVA/Configs",
-    Version = "3.3.2",
+    Version = "3.3.1",
     ActiveConfig = "default",
     AutoSaveEnabled = false,
     AutoSaveInterval = 60,
     _autoSaveThread = nil,
 }
-
+-- Pure Black base theme with crisp UIStrokes. Only Accent is customizable.
 local Theme = {
     Background = Color3.fromRGB(0, 0, 0),
     Header = Color3.fromRGB(5, 6, 8),
@@ -28,13 +26,12 @@ local Theme = {
     StrokeSoft = Color3.fromRGB(24, 30, 38),
     Text = Color3.fromRGB(245, 250, 255),
     Muted = Color3.fromRGB(135, 150, 165),
-    Accent = Color3.fromRGB(0, 208, 255),
+    Accent = Color3.fromRGB(0, 208, 255), -- Default Sky Cyan
     AccentSoft = Color3.fromRGB(0, 42, 54),
     Success = Color3.fromRGB(64, 214, 140),
     Warning = Color3.fromRGB(255, 184, 64),
     Danger = Color3.fromRGB(245, 82, 92),
 }
-
 local DEFAULT_ACCENT = Theme.Accent
 local ThemedObjects = {}
 local ThemeUpdaters = {}
@@ -52,7 +49,6 @@ local Presets = {
     White = Color3.fromRGB(240, 246, 252),
 }
 local PresetOrder = {"Cyan", "Sky", "Blue", "Purple", "Pink", "Red", "Orange", "Green", "White"}
-
 local function create(className, properties)
     local object = Instance.new(className)
     for property, value in pairs(properties or {}) do
@@ -60,11 +56,12 @@ local function create(className, properties)
     end
     return object
 end
-
 local function corner(parent, radius)
-    return create("UICorner", {CornerRadius = UDim.new(0, radius or 6), Parent = parent})
+    return create("UICorner", {
+        CornerRadius = UDim.new(0, radius or 6),
+        Parent = parent,
+    })
 end
-
 local function outline(parent, color, transparency, thickness)
     return create("UIStroke", {
         Color = color or Theme.Stroke,
@@ -74,13 +71,15 @@ local function outline(parent, color, transparency, thickness)
         Parent = parent,
     })
 end
-
 local function themeProperty(object, property, key)
     object[property] = Theme[key]
-    table.insert(ThemedObjects, {Object = object, Property = property, Key = key})
+    table.insert(ThemedObjects, {
+        Object = object,
+        Property = property,
+        Key = key,
+    })
     return object
 end
-
 local function tween(object, properties, duration, style, direction)
     if not object or not object.Parent then return nil end
     local animation = TweenService:Create(
@@ -91,7 +90,6 @@ local function tween(object, properties, duration, style, direction)
     animation:Play()
     return animation
 end
-
 local function makeLabel(parent, text, size, color, font)
     return create("TextLabel", {
         BackgroundTransparency = 1,
@@ -105,7 +103,6 @@ local function makeLabel(parent, text, size, color, font)
         Parent = parent,
     })
 end
-
 local function makeButton(parent, text, size)
     local button = create("TextButton", {
         AutoButtonColor = false,
@@ -131,7 +128,6 @@ local function makeButton(parent, text, size)
     end)
     return button, stroke
 end
-
 local function cloneArray(source)
     local result = {}
     if type(source) == "table" then
@@ -141,7 +137,6 @@ local function cloneArray(source)
     end
     return result
 end
-
 local function formatNumber(value, decimals)
     value = tonumber(value) or 0
     decimals = decimals or 2
@@ -151,14 +146,12 @@ local function formatNumber(value, decimals)
     local mult = 10 ^ decimals
     return tostring(math.floor(value * mult + 0.5) / mult)
 end
-
 local function getLocation(options)
     if type(options.location) == "table" then
         return options.location
     end
     return Library.flags
 end
-
 local function getFlag(options)
     local flag = options.flag
     if flag == nil or tostring(flag) == "" then
@@ -166,7 +159,6 @@ local function getFlag(options)
     end
     return tostring(flag)
 end
-
 local function hexFromColor(color)
     return string.format("#%02X%02X%02X",
         math.floor(color.R * 255 + 0.5),
@@ -174,7 +166,6 @@ local function hexFromColor(color)
         math.floor(color.B * 255 + 0.5)
     )
 end
-
 local function colorFromHex(text)
     local hex = tostring(text or ""):gsub("#", ""):gsub("0[xX]", ""):gsub("%s+", "")
     if #hex ~= 6 then return nil end
@@ -186,11 +177,9 @@ local function colorFromHex(text)
         number % 256
     )
 end
-
 local function registerThemeUpdater(callback)
     table.insert(ThemeUpdaters, callback)
 end
-
 local function updateThemeObjects()
     for index = #ThemedObjects, 1, -1 do
         local item = ThemedObjects[index]
@@ -207,7 +196,9 @@ local function updateThemeObjects()
         pcall(callback)
     end
 end
-
+-- ==========================================
+-- THEME SYSTEM API (Accent Only, Black Base)
+-- ==========================================
 function Library:SetAccentColor(color)
     if type(color) == "string" then
         color = Presets[color] or colorFromHex(color)
@@ -220,24 +211,19 @@ function Library:SetAccentColor(color)
     updateThemeObjects()
     return true
 end
-
 Library.SetAccent = Library.SetAccentColor
 Library.SetAccentColor3 = Library.SetAccentColor
-
 function Library:GetAccentColor()
     return Theme.Accent
 end
-
 function Library:ResetAccent()
     return self:SetAccentColor(DEFAULT_ACCENT)
 end
-
 function Library:SetPreset(name)
     local color = Presets[tostring(name or "Cyan")]
     if not color then return false end
     return self:SetAccentColor(color)
 end
-
 function Library:CreateCustomAccent(name, color)
     if type(name) == "string" and typeof(color) == "Color3" then
         Presets[name] = color
@@ -248,8 +234,9 @@ function Library:CreateCustomAccent(name, color)
     end
     return false
 end
-
--- CONFIG ENGINE
+-- ==========================================
+-- CONFIG ENGINE (Persistent Filesystem)
+-- ==========================================
 local CONFIG_UI_FLAGS = {
     __NOVA_ConfigName = true,
     __NOVA_ConfigSelected = true,
@@ -259,11 +246,13 @@ local CONFIG_UI_FLAGS = {
     __NOVA_CustomAccent = true,
     __NOVA_ToggleUIKey = true,
 }
-
 local function registerConfigControl(flag, getter, setter, defaultVal)
-    Library._configControls[flag] = {Get = getter, Set = setter, Default = defaultVal}
+    Library._configControls[flag] = {
+        Get = getter,
+        Set = setter,
+        Default = defaultVal,
+    }
 end
-
 local function getFileApi(apiName)
     local fn
     pcall(function()
@@ -287,13 +276,21 @@ local function getFileApi(apiName)
     end
     return type(fn) == "function" and fn or nil
 end
-
 local function serializeConfigValue(value, seen)
     local valueType = typeof(value)
     if valueType == "Color3" then
-        return {__NOVAType = "Color3", R = value.R, G = value.G, B = value.B}
+        return {
+            __NOVAType = "Color3",
+            R = value.R,
+            G = value.G,
+            B = value.B,
+        }
     elseif valueType == "EnumItem" then
-        return {__NOVAType = "EnumItem", EnumType = value.EnumType.Name, Name = value.Name}
+        return {
+            __NOVAType = "EnumItem",
+            EnumType = value.EnumType.Name,
+            Name = value.Name,
+        }
     elseif valueType == "Vector2" then
         return {__NOVAType = "Vector2", X = value.X, Y = value.Y}
     elseif valueType == "Vector3" then
@@ -326,7 +323,6 @@ local function serializeConfigValue(value, seen)
     end
     error("Unsupported config value type: " .. valueType)
 end
-
 local function deserializeConfigValue(value)
     if type(value) ~= "table" then return value end
     local marker = value.__NOVAType
@@ -357,7 +353,6 @@ local function deserializeConfigValue(value)
     end
     return output
 end
-
 local function sanitizeConfigName(name)
     local clean = tostring(name or "default")
     clean = clean:gsub("%.json$", "")
@@ -367,7 +362,6 @@ local function sanitizeConfigName(name)
     if clean == "" then return nil end
     return clean
 end
-
 local function ensureConfigDirectory(folder)
     local makefolderFn = getFileApi("makefolder")
     local isfolderFn = getFileApi("isfolder")
@@ -391,13 +385,11 @@ local function ensureConfigDirectory(folder)
     end
     return true
 end
-
 local function getConfigPath(name)
     local safeName = sanitizeConfigName(name)
     if not safeName then return nil, "Invalid config name" end
     return Library.ConfigFolder .. "/" .. safeName .. ".json"
 end
-
 function Library:SetConfigFolder(folder)
     local clean = tostring(folder or "NOVA/Configs"):gsub("\\", "/")
     clean = clean:gsub("[^%w_/%-]", "")
@@ -406,7 +398,6 @@ function Library:SetConfigFolder(folder)
     self.ConfigFolder = clean
     return true
 end
-
 function Library:GetConfigs()
     local listfilesFn = getFileApi("listfiles")
     if not listfilesFn then
@@ -426,7 +417,6 @@ function Library:GetConfigs()
     table.sort(results, function(a, b) return string.lower(a) < string.lower(b) end)
     return results
 end
-
 function Library:ConfigExists(name)
     local path, pathError = getConfigPath(name)
     if not path then return false, pathError end
@@ -435,7 +425,6 @@ function Library:ConfigExists(name)
     local ok, exists = pcall(isfileFn, path)
     return ok and exists == true
 end
-
 function Library:SaveConfig(name)
     local writefileFn = getFileApi("writefile")
     if not writefileFn then return false, "writefile is not available" end
@@ -478,7 +467,6 @@ function Library:SaveConfig(name)
     self.ActiveConfig = sanitizeConfigName(name)
     return true, path
 end
-
 function Library:LoadConfig(name, options)
     options = options or {}
     local readfileFn = getFileApi("readfile")
@@ -494,7 +482,7 @@ function Library:LoadConfig(name, options)
         return deserializeConfigValue(HttpService:JSONDecode(raw))
     end)
     if not decodeOk or type(payload) ~= "table" or type(payload.Flags) ~= "table" then
-        return false, "Config file is invalid"
+        return false, "Config file is invalid or has an unsupported format"
     end
     if typeof(payload.Accent) == "Color3" then
         self:SetAccentColor(payload.Accent)
@@ -516,7 +504,6 @@ function Library:LoadConfig(name, options)
     self.ActiveConfig = sanitizeConfigName(name)
     return true, {Loaded = loaded, Failed = failed, Path = path}
 end
-
 function Library:DeleteConfig(name)
     local delfileFn = getFileApi("delfile")
     if not delfileFn then return false, "delfile is not available" end
@@ -526,12 +513,12 @@ function Library:DeleteConfig(name)
     if not exists then return false, existsError or "Config does not exist" end
     local ok, err = pcall(delfileFn, path)
     if not ok then return false, tostring(err) end
+    
     if self:GetAutoLoadConfig() == sanitizeConfigName(name) then
         self:SetAutoLoadConfig(nil)
     end
     return true
 end
-
 function Library:SetAutoLoadConfig(name)
     local writefileFn = getFileApi("writefile")
     local delfileFn = getFileApi("delfile")
@@ -550,7 +537,6 @@ function Library:SetAutoLoadConfig(name)
     end
     return false
 end
-
 function Library:GetAutoLoadConfig()
     local readfileFn = getFileApi("readfile")
     local isfileFn = getFileApi("isfile")
@@ -563,7 +549,6 @@ function Library:GetAutoLoadConfig()
     end
     return nil
 end
-
 function Library:AutoLoad()
     local target = self:GetAutoLoadConfig()
     if target and target ~= "" and self:ConfigExists(target) then
@@ -571,7 +556,6 @@ function Library:AutoLoad()
     end
     return false, "No autoload config found"
 end
-
 function Library:EnableAutoSave(interval, configName)
     self.AutoSaveInterval = math.max(tonumber(interval) or 60, 5)
     self.AutoSaveEnabled = true
@@ -587,7 +571,6 @@ function Library:EnableAutoSave(interval, configName)
     end)
     return true
 end
-
 function Library:DisableAutoSave()
     self.AutoSaveEnabled = false
     if self._autoSaveThread then
@@ -595,7 +578,6 @@ function Library:DisableAutoSave()
         self._autoSaveThread = nil
     end
 end
-
 function Library:ResetToDefaults(fireCallbacks)
     fireCallbacks = fireCallbacks == true
     for flag, control in pairs(self._configControls) do
@@ -605,7 +587,6 @@ function Library:ResetToDefaults(fireCallbacks)
     end
     self:ResetAccent()
 end
-
 function Library:ExportConfigToClipboard(name)
     local path, pathError = getConfigPath(name or self.ActiveConfig)
     if not path then return false, pathError end
@@ -619,7 +600,6 @@ function Library:ExportConfigToClipboard(name)
     end
     return false, "Failed to read"
 end
-
 function Library:ImportConfigFromClipboard(name)
     local writefileFn = getFileApi("writefile")
     local getclipFn = getFileApi("getclipboard")
@@ -637,7 +617,6 @@ function Library:ImportConfigFromClipboard(name)
     if ok then return self:LoadConfig(name or "imported") end
     return false, "Write failed"
 end
-
 pcall(function()
     game:BindToClose(function()
         if Library.AutoSaveEnabled and Library.ActiveConfig then
@@ -645,14 +624,14 @@ pcall(function()
         end
     end)
 end)
-
+-- ==========================================
 -- NOTIFICATION SYSTEM
+-- ==========================================
 local function getPlayerGui()
     local player = Players.LocalPlayer
     if not player then return nil end
     return player:FindFirstChildOfClass("PlayerGui") or player:WaitForChild("PlayerGui")
 end
-
 local function ensureNotificationLayer()
     local playerGui = getPlayerGui()
     if not playerGui then return nil end
@@ -684,7 +663,6 @@ local function ensureNotificationLayer()
     })
     return NotificationHolder
 end
-
 function Library:Notify(titleOrOptions, message, duration, kind, customIcon)
     local holder = ensureNotificationLayer()
     if not holder then return nil end
@@ -711,16 +689,16 @@ function Library:Notify(titleOrOptions, message, duration, kind, customIcon)
         end
     end
     local accentColor = Theme.Accent
-    local defaultIcon = "i"
+    local defaultIcon = "ℹ"
     if typeName == "success" then
         accentColor = Theme.Success
-        defaultIcon = "OK"
+        defaultIcon = "✔"
     elseif typeName == "warning" or typeName == "warn" then
         accentColor = Theme.Warning
-        defaultIcon = "!"
+        defaultIcon = "⚠"
     elseif typeName == "error" or typeName == "danger" then
         accentColor = Theme.Danger
-        defaultIcon = "X"
+        defaultIcon = "✖"
     end
     local card = create("Frame", {
         BackgroundColor3 = Theme.Background,
@@ -758,7 +736,7 @@ function Library:Notify(titleOrOptions, message, duration, kind, customIcon)
             Parent = iconBadge,
         })
     else
-        local iconLabel = makeLabel(iconBadge, customIcon or defaultIcon, 11, accentColor, Enum.Font.GothamBold)
+        local iconLabel = makeLabel(iconBadge, customIcon or defaultIcon, 13, accentColor, Enum.Font.GothamBold)
         iconLabel.Size = UDim2.fromScale(1, 1)
         iconLabel.TextXAlignment = Enum.TextXAlignment.Center
     end
@@ -776,9 +754,9 @@ function Library:Notify(titleOrOptions, message, duration, kind, customIcon)
         Position = UDim2.new(1, -26, 0, 8),
         Size = UDim2.fromOffset(20, 20),
         Font = Enum.Font.GothamBold,
-        Text = "X",
+        Text = "×",
         TextColor3 = Theme.Muted,
-        TextSize = 13,
+        TextSize = 15,
         Parent = card,
     })
     local timerTrack = create("Frame", {
@@ -821,10 +799,10 @@ function Library:Notify(titleOrOptions, message, duration, kind, customIcon)
     task.delay(duration, dismiss)
     return card
 end
-
 Library.Notification = Library.Notify
-
+-- ==========================================
 -- WINDOW CREATION
+-- ==========================================
 function Library:CreateWindow(title, options)
     options = options or {}
     local player = Players.LocalPlayer
@@ -884,19 +862,18 @@ function Library:CreateWindow(title, options)
     local titleLabel = makeLabel(dragHandle, title or "NOVA", 14, Theme.Text, Enum.Font.GothamBold)
     titleLabel.Position = UDim2.fromOffset(26, 0)
     titleLabel.Size = UDim2.new(1, -30, 1, 0)
-    -- FIXED: Removed emoji "🎨" from theme button
-    local themeButton = makeButton(header, "A", UDim2.fromOffset(24, 24))
+    local themeButton = makeButton(header, "🎨", UDim2.fromOffset(24, 24))
     themeButton.Name = "AccentSwitch"
     themeButton.Position = UDim2.new(1, -89, 0, 8)
     themeButton.TextSize = 12
-    local collapseButton = makeButton(header, "-", UDim2.fromOffset(24, 24))
+    local collapseButton = makeButton(header, "−", UDim2.fromOffset(24, 24))
     collapseButton.Name = "Collapse"
     collapseButton.Position = UDim2.new(1, -59, 0, 8)
     collapseButton.TextSize = 16
-    local closeButton = makeButton(header, "X", UDim2.fromOffset(24, 24))
+    local closeButton = makeButton(header, "×", UDim2.fromOffset(24, 24))
     closeButton.Name = "Close"
     closeButton.Position = UDim2.new(1, -29, 0, 8)
-    closeButton.TextSize = 14
+    closeButton.TextSize = 16
     local accentLine = create("Frame", {
         BackgroundColor3 = Theme.Accent,
         BorderSizePixel = 0,
@@ -957,7 +934,7 @@ function Library:CreateWindow(title, options)
         Position = UDim2.fromOffset(0, 44),
         ScrollBarImageColor3 = Theme.Accent,
         ScrollBarImageTransparency = 0.1,
-        ScrollBarThickness = 4,
+        ScrollBarThickness = 3,
         Size = UDim2.new(1, 0, 0, defaultHeight - 48),
         Parent = root,
     })
@@ -974,7 +951,6 @@ function Library:CreateWindow(title, options)
         SortOrder = Enum.SortOrder.LayoutOrder,
         Parent = body,
     })
-    -- FIXED: Removed emoji "◢" from resize grip
     local resizeGrip = create("TextButton", {
         Name = "ResizeGrip",
         AutoButtonColor = false,
@@ -984,9 +960,9 @@ function Library:CreateWindow(title, options)
         Position = UDim2.new(1, -3, 1, -3),
         Size = UDim2.fromOffset(15, 15),
         Font = Enum.Font.GothamBold,
-        Text = "R",
+        Text = "◢",
         TextColor3 = Theme.Accent,
-        TextSize = 9,
+        TextSize = 10,
         Parent = root,
     })
     corner(resizeGrip, 4)
@@ -1050,6 +1026,7 @@ function Library:CreateWindow(title, options)
     if workspace.CurrentCamera then
         table.insert(window._connections, workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(applyViewport))
     end
+    -- Smooth Dragging
     local dragging = false
     local dragStart, startPosition
     dragHandle.InputBegan:Connect(function(input)
@@ -1075,6 +1052,7 @@ function Library:CreateWindow(title, options)
             dragging = false
         end
     end))
+    -- Smooth Resizing
     local resizing = false
     local resizeStart, sizeStart
     resizeGrip.InputBegan:Connect(function(input)
@@ -1120,8 +1098,9 @@ function Library:CreateWindow(title, options)
         tween(root, {Size = UDim2.fromOffset(width, height)}, 0.18)
         updateBodyLayout()
     end
-    
-    -- SECTIONS
+    -- ==========================================
+    -- SECTIONS (Managed LayoutOrder)
+    -- ==========================================
     function window:Section(sectionTitle, defaultExpanded)
         self._sectionCount = self._sectionCount + 1
         local orderIndex = self._sectionCount
@@ -1161,8 +1140,7 @@ function Library:CreateWindow(title, options)
         local sectionName = makeLabel(sectionButton, sectionTitle, 13, Theme.Accent, Enum.Font.GothamSemibold)
         sectionName.Position = UDim2.fromOffset(13, 0)
         sectionName.Size = UDim2.new(1, -50, 1, 0)
-        -- FIXED: Changed arrow from emoji "⌄" to plain text "v"
-        local arrow = makeLabel(sectionButton, "v", 14, Theme.Muted, Enum.Font.GothamBold)
+        local arrow = makeLabel(sectionButton, "⌄", 16, Theme.Muted, Enum.Font.GothamBold)
         arrow.Position = UDim2.new(1, -30, 0, 0)
         arrow.Size = UDim2.fromOffset(22, 38)
         arrow.TextXAlignment = Enum.TextXAlignment.Center
@@ -1187,13 +1165,13 @@ function Library:CreateWindow(title, options)
             SortOrder = Enum.SortOrder.LayoutOrder,
             Parent = content,
         })
-        -- FIXED: All sections start collapsed by default
+        local isFirst = (#window.Sections == 0)
         local section = {
             Window = window,
             Frame = sectionFrame,
             Content = content,
             Layout = contentLayout,
-            Expanded = defaultExpanded == true,
+            Expanded = defaultExpanded ~= nil and (defaultExpanded == true) or isFirst,
         }
         table.insert(window.Sections, section)
         function section:_refresh(animate)
@@ -1210,7 +1188,7 @@ function Library:CreateWindow(title, options)
             end
             sectionName.TextColor3 = self.Expanded and Theme.Accent or Theme.Muted
             indicatorBar.BackgroundTransparency = self.Expanded and 0 or 0.65
-            arrow.Text = self.Expanded and "^" or "v"
+            arrow.Rotation = self.Expanded and 180 or 0
         end
         function section:_row(height, name)
             local row = create("Frame", {
@@ -1234,11 +1212,13 @@ function Library:CreateWindow(title, options)
         end)
         sectionButton.Activated:Connect(function()
             section.Expanded = not section.Expanded
+            tween(arrow, {Rotation = section.Expanded and 180 or 0}, 0.2)
             section:_refresh(true)
         end)
         section:_refresh(false)
-        
+        -- ==========================================
         -- ELEMENTS
+        -- ==========================================
         function section:Label(text)
             local row = self:_row(28, "Label")
             local label = makeLabel(row, text, 12, Theme.Text)
@@ -1251,7 +1231,6 @@ function Library:CreateWindow(title, options)
                 Object = label,
             }
         end
-        
         function section:Paragraph(titleOrText, textOrOptions)
             local pTitle = nil
             local pBody = ""
@@ -1281,7 +1260,6 @@ function Library:CreateWindow(title, options)
             label.TextYAlignment = Enum.TextYAlignment.Top
             return label
         end
-        
         function section:Separator(labelText)
             local row = create("Frame", {
                 Name = "Separator",
@@ -1316,7 +1294,6 @@ function Library:CreateWindow(title, options)
             self:_refresh(false)
             return row
         end
-        
         function section:Image(asset, options)
             options = options or {}
             local height = math.clamp(tonumber(options.Height) or 110, 45, 240)
@@ -1346,7 +1323,6 @@ function Library:CreateWindow(title, options)
             end
             return image
         end
-        
         function section:Button(text, callback)
             local row = self:_row(36, "Button")
             row.BackgroundTransparency = 1
@@ -1369,7 +1345,6 @@ function Library:CreateWindow(title, options)
             end)
             return button
         end
-        
         function section:Toggle(text, options, callback)
             if type(options) == "function" then
                 callback = options
@@ -1444,8 +1419,6 @@ function Library:CreateWindow(title, options)
             )
             return handle
         end
-        
-        -- FIXED SLIDER
         function section:Slider(text, options, callback)
             options = options or {}
             local flag = getFlag(options)
@@ -1462,7 +1435,7 @@ function Library:CreateWindow(title, options)
             local nameLabel = makeLabel(row, text, 12, Theme.Text)
             nameLabel.Position = UDim2.fromOffset(10, 4)
             nameLabel.Size = UDim2.new(1, -135, 0, 22)
-            local minusBtn = makeButton(row, "-", UDim2.fromOffset(22, 22))
+            local minusBtn = makeButton(row, "−", UDim2.fromOffset(22, 22))
             minusBtn.Position = UDim2.new(1, -118, 0, 5)
             minusBtn.TextSize = 14
             local valueBox = create("TextBox", {
@@ -1484,15 +1457,11 @@ function Library:CreateWindow(title, options)
             local plusBtn = makeButton(row, "+", UDim2.fromOffset(22, 22))
             plusBtn.Position = UDim2.new(1, -32, 0, 5)
             plusBtn.TextSize = 13
-            
-            -- FIXED: Changed track from Frame to TextButton for better touch support
-            local track = create("TextButton", {
+            local track = create("Frame", {
                 BackgroundColor3 = Theme.Element,
                 BorderSizePixel = 0,
-                AutoButtonColor = false,
-                Text = "",
                 Position = UDim2.new(0, 10, 0, 41),
-                Size = UDim2.new(1, -20, 0, 14),
+                Size = UDim2.new(1, -20, 0, 7),
                 Parent = row,
             })
             corner(track, 4)
@@ -1534,21 +1503,11 @@ function Library:CreateWindow(title, options)
                 end
             end
             local function updateFromInput(input)
-                local pos = input.Position.X
-                local trackPos = track.AbsolutePosition.X
-                local trackSize = track.AbsoluteSize.X
-                local percent = math.clamp((pos - trackPos) / math.max(trackSize, 1), 0, 1)
+                local percent = math.clamp((input.Position.X - track.AbsolutePosition.X) / math.max(track.AbsoluteSize.X, 1), 0, 1)
                 setValue(low + (high - low) * percent, true)
             end
             local draggingSlider = false
             track.InputBegan:Connect(function(input)
-                if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-                    draggingSlider = true
-                    updateFromInput(input)
-                end
-            end)
-            -- Also handle the fill area
-            fill.InputBegan:Connect(function(input)
                 if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
                     draggingSlider = true
                     updateFromInput(input)
@@ -1564,26 +1523,11 @@ function Library:CreateWindow(title, options)
                     draggingSlider = false
                 end
             end))
-            -- FIXED +/- buttons: Use both Activated and InputBegan for reliability
-            local function doMinus()
+            minusBtn.Activated:Connect(function()
                 setValue((location[flag] or default) - step, true)
-            end
-            local function doPlus()
-                setValue((location[flag] or default) + step, true)
-            end
-            minusBtn.Activated:Connect(doMinus)
-            plusBtn.Activated:Connect(doPlus)
-            minusBtn.InputBegan:Connect(function(input)
-                if input.UserInputType == Enum.UserInputType.Touch then
-                    task.wait(0.05)
-                    doMinus()
-                end
             end)
-            plusBtn.InputBegan:Connect(function(input)
-                if input.UserInputType == Enum.UserInputType.Touch then
-                    task.wait(0.05)
-                    doPlus()
-                end
+            plusBtn.Activated:Connect(function()
+                setValue((location[flag] or default) + step, true)
             end)
             valueBox.FocusLost:Connect(function()
                 local raw = tostring(valueBox.Text):gsub("[^%d%.%-]", "")
@@ -1607,7 +1551,6 @@ function Library:CreateWindow(title, options)
             )
             return handle
         end
-        
         function section:Box(text, options, callback)
             options = options or {}
             local flag = getFlag(options)
@@ -1680,8 +1623,6 @@ function Library:CreateWindow(title, options)
             )
             return handle
         end
-        
-        -- FIXED DROPDOWN
         function section:Dropdown(text, options, callback)
             options = options or {}
             local flag = getFlag(options)
@@ -1716,18 +1657,16 @@ function Library:CreateWindow(title, options)
             local nameLabel = makeLabel(row, text, 12, Theme.Text)
             nameLabel.Position = UDim2.fromOffset(10, 0)
             nameLabel.Size = UDim2.new(0.42, 0, 0, 40)
-            -- FIXED: Changed dropdown arrow from "▾" to "v"
-            local selectedButton = makeButton(row, "Select... v", UDim2.new(0.56, -8, 0, 28))
+            local selectedButton = makeButton(row, "Select...   ▾", UDim2.new(0.56, -8, 0, 28))
             selectedButton.Position = UDim2.new(0.44, 0, 0, 6)
             selectedButton.TextSize = 11
             selectedButton.TextTruncate = Enum.TextTruncate.AtEnd
-            -- FIXED: Removed emoji "🔍" from search box placeholder
             local searchBox = create("TextBox", {
                 BackgroundColor3 = Theme.Element,
                 BorderSizePixel = 0,
                 ClearTextOnFocus = false,
                 Font = Enum.Font.Gotham,
-                PlaceholderText = "Search options...",
+                PlaceholderText = "🔍 Search options...",
                 PlaceholderColor3 = Theme.Muted,
                 Position = UDim2.new(0, 6, 0, 44),
                 Size = UDim2.new(1, -12, 0, 26),
@@ -1763,7 +1702,7 @@ function Library:CreateWindow(title, options)
             local addOptBtn = makeButton(manageBar, "+", UDim2.fromOffset(25, 26))
             addOptBtn.Position = UDim2.new(1, multi and -108 or -52, 0, 0)
             addOptBtn.TextColor3 = Theme.Success
-            local remOptBtn = makeButton(manageBar, "-", UDim2.fromOffset(25, 26))
+            local remOptBtn = makeButton(manageBar, "−", UDim2.fromOffset(25, 26))
             remOptBtn.Position = UDim2.new(1, multi and -80 or -25, 0, 0)
             remOptBtn.TextColor3 = Theme.Danger
             local allBtn, clearBtn
@@ -1814,8 +1753,7 @@ function Library:CreateWindow(title, options)
                     display = location[flag] ~= "" and tostring(location[flag]) or "Select..."
                 end
                 if #display > 20 then display = string.sub(display, 1, 17) .. "..." end
-                -- FIXED: Changed ▴ ▾ to plain text
-                selectedButton.Text = display .. (opened and " ^" or " v")
+                selectedButton.Text = display .. (opened and "   ▴" or "   ▾")
             end
             local function refreshOptions()
                 local search = string.lower(searchBox.Text or "")
@@ -1826,8 +1764,7 @@ function Library:CreateWindow(title, options)
                     entry.Button.BackgroundColor3 = active and Theme.AccentSoft or Theme.Element
                     entry.Button.TextColor3 = active and Theme.Accent or Theme.Text
                     entry.Stroke.Color = active and Theme.Accent or Theme.StrokeSoft
-                    -- FIXED: Removed ☑ ☐ emojis
-                    entry.Button.Text = entry.Value
+                    entry.Button.Text = (multi and (active and "☑  " or "☐  ") or "") .. entry.Value
                 end
             end
             local function getListHeight()
@@ -2004,8 +1941,6 @@ function Library:CreateWindow(title, options)
             updateCaption()
             return handle
         end
-        
-        -- BIND
         function section:Bind(text, options, callback)
             if type(options) == "function" then
                 callback = options
@@ -2211,8 +2146,6 @@ function Library:CreateWindow(title, options)
             return handle
         end
         section.Keybind = section.Bind
-        
-        -- COLOR PICKER
         function section:ColorPicker(text, options, callback)
             options = options or {}
             local flag = getFlag(options)
@@ -2567,14 +2500,16 @@ function Library:CreateWindow(title, options)
             local bodyHeight = window._bodyHeight or 412
             tween(root, {Size = UDim2.fromOffset(window._width, bodyHeight + 48)}, 0.18)
             updateBodyLayout()
-            collapseButton.Text = "-"
+            collapseButton.Text = "−"
         end
     end)
-    
-    -- BUILT-IN SETTINGS
+    -- ========================================================
+    -- AUTOMATIC BUILT-IN SETTINGS & CONFIGS (Fixed to Bottom)
+    -- ========================================================
     local function buildAutomaticSettings()
         local sec = window:Section("Settings & Configs", false)
-        sec.Frame.LayoutOrder = 999999
+        sec.Frame.LayoutOrder = 999999 -- يضمن بقاءه دائماً في آخر القائمة بالأسفل
+        
         sec:Separator("Theme Accent")
         sec:Dropdown("Preset Accent", {
             flag = "__NOVA_ThemePreset",
@@ -2718,7 +2653,6 @@ function Library:CreateWindow(title, options)
     table.insert(self.windows, window)
     return window
 end
-
 function Library:Destroy()
     self:DisableAutoSave()
     for _, window in ipairs(table.clone(self.windows)) do
@@ -2730,5 +2664,4 @@ function Library:Destroy()
         NotificationHolder = nil
     end
 end
-
 return Library
