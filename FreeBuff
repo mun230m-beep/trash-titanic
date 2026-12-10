@@ -218,11 +218,41 @@ end
 -- Instance helpers
 --==================================================================
 
+local warnedProps = {}
+
+-- Some Roblox clients do not have every newer property. A missing property
+-- must never break the whole interface, so each set is attempted safely.
+function Util.warnOnce(key, message)
+	if warnedProps[key] then
+		return
+	end
+	warnedProps[key] = true
+	if warn then
+		warn(message)
+	end
+end
+
+function Util.setProp(instance, key, value)
+	if not instance then
+		return false
+	end
+	local ok = pcall(function()
+		instance[key] = value
+	end)
+	if not ok then
+		Util.warnOnce("prop:" .. tostring(key), string.format(
+			"[Nova] This client does not support the property '%s'. The library skipped it.",
+			tostring(key)
+		))
+	end
+	return ok
+end
+
 function Util.new(className, props, children)
 	local instance = Instance.new(className)
 	for key, value in pairs(props or {}) do
 		if key ~= "Parent" then
-			instance[key] = value
+			Util.setProp(instance, key, value)
 		end
 	end
 	for _, child in ipairs(children or {}) do
@@ -319,7 +349,19 @@ function Util.tween(instance, props, duration, style, direction, callback)
 		style or Enum.EasingStyle.Quad,
 		direction or Enum.EasingDirection.Out
 	)
-	local tween = TweenService:Create(instance, info, props)
+	local ok, tween = pcall(function()
+		return TweenService:Create(instance, info, props)
+	end)
+	if not ok or not tween then
+		-- Old clients can reject a tween property. Apply the end state at once.
+		for key, value in pairs(props) do
+			Util.setProp(instance, key, value)
+		end
+		if callback then
+			callback()
+		end
+		return nil
+	end
 	table.insert(Tweens, tween)
 	tween.Completed:Once(function()
 		for index = #Tweens, 1, -1 do
@@ -1755,7 +1797,7 @@ function Notification:Create(config)
 	})
 
 	local scale = Util.new("UIScale", { Parent = toast, Scale = 0.94 })
-	toast.GroupTransparency = 1
+	Util.setProp(toast, "GroupTransparency", 1)
 
 	local entry = {
 		Instance = toast,
@@ -6342,8 +6384,8 @@ function Window:SetVisible(visible, instant)
 	if visible then
 		self.Gui.Enabled = true
 		local target = self.ScaleValue
-		self.Main.GroupTransparency = 1
-		self.MiniBar.GroupTransparency = 1
+		Util.setProp(self.Main, "GroupTransparency", 1)
+		Util.setProp(self.MiniBar, "GroupTransparency", 1)
 		self.Scale.Scale = target * 0.97
 		Util.tween(self.Main, { GroupTransparency = 0 }, 0.16)
 		Util.tween(self.MiniBar, { GroupTransparency = 0 }, 0.16)
@@ -6385,7 +6427,7 @@ function Window:Minimize()
 	self.SavedSize = self.Holder.Size
 	self.Main.Visible = false
 	self.MiniBar.Visible = true
-	self.MiniBar.GroupTransparency = 0
+	Util.setProp(self.MiniBar, "GroupTransparency", 0)
 	Util.tween(self.Holder, { Size = UDim2.fromOffset(280, 44) }, 0.24, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
 	self:_clampPosition()
 	if Nova.Watermark then
@@ -7131,7 +7173,7 @@ function Watermark:SetVisible(visible)
 			end)
 		else
 			self.Frame.Visible = true
-			self.Frame.GroupTransparency = 1
+			Util.setProp(self.Frame, "GroupTransparency", 1)
 			Util.tween(self.Frame, { GroupTransparency = 0 }, 0.18)
 		end
 	end
@@ -7251,7 +7293,7 @@ local function makeKeybindList(config)
 			end)
 		else
 			frame.Visible = true
-			frame.GroupTransparency = 1
+			Util.setProp(frame, "GroupTransparency", 1)
 			Util.tween(frame, { GroupTransparency = 0 }, 0.18)
 		end
 	end
@@ -7440,8 +7482,12 @@ ThemeManager:Init(storage)
 
 Nova.HudGui = Util.newScreenGui("NovaHUD", 110)
 
-Nova.Watermark = Nova.Overlay.CreateWatermark({ Title = "NOVA" })
-Nova.KeybindOverlay = Nova.Overlay.CreateKeybindList({})
+-- Overlays are optional extras. A failure in one must never stop the window.
+local watermarkOk, watermark = pcall(Nova.Overlay.CreateWatermark, { Title = "NOVA" })
+Nova.Watermark = watermarkOk and watermark or nil
+
+local keybindOk, keybindList = pcall(Nova.Overlay.CreateKeybindList, {})
+Nova.KeybindOverlay = keybindOk and keybindList or nil
 
 if Nova.Watermark then
 	Nova.Mast:Add(function()
@@ -7508,7 +7554,12 @@ function Nova:CreateWindow(config)
 		end)
 		Nova.ActiveWindow = nil
 	end
-	local window = WindowClass.new(config or {})
+	local ok, window = pcall(WindowClass.new, config or {})
+	if not ok then
+		warn("[Nova] Window error: " .. tostring(window))
+		Nova.Notify({ Title = "UI error", Description = tostring(window), Type = "Error", Duration = 8 })
+		return nil
+	end
 	Nova.ActiveWindow = window
 	Nova.Visible = window.Visible
 	if Nova.Watermark then
