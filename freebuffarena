@@ -1,13 +1,58 @@
 
 --[[
-    NOVA UI Library v1.0.0
+    NOVA UI Library v1.1.0
     A premium, dependency free Roblox UI library.
 
-    This file is generated from the modular sources in src/.
     Load it with:
-        local Library = loadstring(game:HttpGet("https://raw.githubusercontent.com/<user>/<repo>/main/dist/Library.lua"))()
+        local Nova = loadstring(game:HttpGet("<raw url of this file>"))()
 
-    Module order: Utilities -> Animation -> ThemeManager -> Notification -> KeybindManager -> ConfigManager -> Components -> Window -> Overlay -> Core
+    Quick start:
+        local Window = Nova:CreateWindow({ Title = "My Hub", Subtitle = "v1.1" })
+        local Tab = Window:Tab({ Name = "Main", Icon = "home" })
+        local Section = Tab:Section({ Name = "Farming" })
+        Section:Toggle({ Name = "Enabled", Default = false, Callback = function(on) end })
+        Section:Slider({ Name = "Delay", Min = 0.05, Max = 2, Step = 0.05, Default = 0.2 })
+        Window:SettingsTab()   -- configurations, themes, sounds, overlays
+
+    Elements:
+        Button      { Name, Description, Callback, Variant, RightText, Copy, Enabled }
+        Toggle      { Name, Default, Callback, Keybind }
+        Slider      { Name, Min, Max, Step, Decimals, Default, Suffix, Format }
+        Dropdown    { Name, Options, Default, Searchable, OnOptionsChanged }
+        MultiDropdown { Name, Options, Default }
+        Input       { Name, Placeholder, Default, ClearButton, Type = "number" }
+        Keybind     { Name, Key, Modifiers, Callback }        (mouse buttons allowed)
+        Colorpicker { Name, Default, Callback }
+        Label / Paragraph / Divider
+        ProgressBar { Name, Min, Max, Default, Suffix, Color }   -> Set, Get, Add, SetRange
+        TextArea    { Name, Placeholder, Default, MaxLength }    -> Set, Get, Append, Clear
+        RadioGroup  { Name, Options, Default }                   -> Set, Get, SetOptions
+        Stat        { Name, Default, Caption }                   -> Set, Get, SetCaption
+        Chip        { Name, Text, Tone }                         -> Set, Get, SetTone
+
+    Window API:
+        SetSize, SetScale, Center, SetTransparency, SetCorner, SetBlur, SetBlurSize,
+        SetResizable, SetStatus, SetFooter, Maximize, Unmaximize, ToggleMaximize,
+        Minimize, Restore, Show, Hide, Toggle, SetToggleKey, Search, FocusSearch,
+        SaveLayout, LoadLayout, ResetLayout, SetTitle, SetSubtitle, SettingsTab, Destroy
+
+    Configs:
+        Nova:SaveConfig(name) / Nova:LoadConfig(name)
+        Nova.Config:Export(name) / Nova.Config:Import(name, text, overwrite, applyNow)
+        Nova.Config:SetAutoLoad(true) / Nova.Config:SetAutoSave(true)
+
+    Notifications:
+        Nova.Notify({ Title, Description, Type, Duration, Key, Actions, Persistent })
+        Nova:NotifySuccess(title, body) / NotifyError / NotifyWarning
+        Nova.Notification:SetPosition("TopRight") / SetMaxVisible(4)
+
+    Themes:
+        Nova:SetTheme("Dark" | "Midnight" | "Carbon" | "Ocean" | "Amethyst" |
+                      "Emerald" | "Crimson" | "Neon" | "Rose" | "Sand" | "Light")
+        Nova.ThemeManager:CreateTheme(name, palette) / ExportTheme(name) / ImportTheme(name, json)
+
+    Module order: Utilities -> Animation -> ThemeManager -> Notification -> KeybindManager ->
+                  ConfigManager -> Components -> Window -> Overlay -> Core
 
     MIT License. No external assets and no third party code.
 ]]
@@ -26,7 +71,7 @@
 
 local Nova = {}
 Nova.Name = "NOVA"
-Nova.Version = "1.0.0"
+Nova.Version = "1.1.0"
 Nova.Alive = true
 
 local Util = {}
@@ -603,6 +648,14 @@ Util.Icons = {
 	trash = "✕",
 	fps = "◷",
 	ping = "◍",
+	expand = "⤢",
+	check = "✓",
+	copy = "⧉",
+	refresh = "↻",
+	play = "▶",
+	stop = "■",
+	clock = "◷",
+	gauge = "◍",
 }
 
 Util.DefaultIcon = "◆"
@@ -1264,12 +1317,58 @@ Nova.Themes = {
 		Color3.fromRGB(252, 238, 241),
 		Color3.fromRGB(175, 142, 152)
 	),
+	Neon = theme(
+		Color3.fromRGB(57, 255, 136),
+		Color3.fromRGB(5, 9, 7),
+		Color3.fromRGB(11, 18, 14),
+		Color3.fromRGB(16, 26, 20),
+		Color3.fromRGB(20, 33, 25),
+		Color3.fromRGB(27, 45, 34),
+		Color3.fromRGB(33, 55, 41),
+		Color3.fromRGB(226, 255, 238),
+		Color3.fromRGB(126, 168, 143)
+	),
+	Rose = theme(
+		Color3.fromRGB(255, 122, 168),
+		Color3.fromRGB(14, 8, 11),
+		Color3.fromRGB(22, 13, 18),
+		Color3.fromRGB(30, 18, 24),
+		Color3.fromRGB(36, 22, 29),
+		Color3.fromRGB(48, 30, 39),
+		Color3.fromRGB(58, 36, 47),
+		Color3.fromRGB(252, 238, 244),
+		Color3.fromRGB(178, 146, 158)
+	),
+	Sand = theme(
+		Color3.fromRGB(224, 164, 96),
+		Color3.fromRGB(24, 20, 16),
+		Color3.fromRGB(32, 27, 21),
+		Color3.fromRGB(40, 34, 27),
+		Color3.fromRGB(46, 39, 31),
+		Color3.fromRGB(58, 49, 39),
+		Color3.fromRGB(72, 61, 48),
+		Color3.fromRGB(250, 244, 236),
+		Color3.fromRGB(172, 156, 138)
+	),
+	Light = theme(
+		Color3.fromRGB(37, 99, 235),
+		Color3.fromRGB(244, 246, 250),
+		Color3.fromRGB(255, 255, 255),
+		Color3.fromRGB(238, 241, 247),
+		Color3.fromRGB(233, 236, 244),
+		Color3.fromRGB(222, 227, 238),
+		Color3.fromRGB(203, 210, 224),
+		Color3.fromRGB(24, 28, 36),
+		Color3.fromRGB(104, 114, 132)
+	),
 }
 
 Nova.Theme = Util.deepCopy(Nova.Themes.Dark)
 
 ThemeManager.Current = "Dark"
 ThemeManager.RGB = false
+ThemeManager.RGBSpeed = 0.06
+ThemeManager.Listeners = {}
 ThemeManager.Custom = {}
 ThemeManager.Bindings = {}
 ThemeManager.AccentBindings = {}
@@ -1349,6 +1448,28 @@ function ThemeManager:Apply()
 	for _, binding in ipairs(dead) do
 		self:Unbind(binding)
 	end
+	self:FireApply()
+end
+
+function ThemeManager:FireApply()
+	for _, listener in ipairs(self.Listeners or {}) do
+		pcall(listener, Nova.Theme, self)
+	end
+end
+
+function ThemeManager:OnApply(listener)
+	if type(listener) ~= "function" then
+		return function() end
+	end
+	self.Listeners = self.Listeners or {}
+	table.insert(self.Listeners, listener)
+	return function()
+		for index = #self.Listeners, 1, -1 do
+			if self.Listeners[index] == listener then
+				table.remove(self.Listeners, index)
+			end
+		end
+	end
 end
 
 function ThemeManager:ApplyAccent()
@@ -1360,6 +1481,7 @@ function ThemeManager:ApplyAccent()
 			end)
 		end
 	end
+	self:FireApply()
 end
 
 function ThemeManager:ListThemes()
@@ -1563,7 +1685,7 @@ function ThemeManager:StartRGB()
 		if accumulator < interval then
 			return
 		end
-		self.Hue = (self.Hue + accumulator * 0.06) % 1
+		self.Hue = (self.Hue + accumulator * (self.RGBSpeed or 0.06)) % 1
 		accumulator = 0
 		Nova.Theme.Accent = Color3.fromHSV(self.Hue, 0.62, 1)
 		self:ApplyAccent()
@@ -1591,6 +1713,63 @@ function ThemeManager:SetRGB(enabled)
 	end
 	self:SaveSettings()
 	return self.RGB
+end
+
+function ThemeManager:SetRGBSpeed(seconds)
+	self.RGBSpeed = Util.clamp(tonumber(seconds) or self.RGBSpeed or 0.06, 0.01, 0.6)
+	self:SaveSettings()
+	return self.RGBSpeed
+end
+
+-- Custom themes can be created from a palette table, a built-in name or a
+-- JSON export. This is what the settings tab uses for import / export.
+function ThemeManager:CreateTheme(name, palette, silent)
+	if not Util.validConfigName(name) then
+		return false, "Invalid theme name."
+	end
+	if type(palette) == "string" then
+		palette = Nova.Themes[palette]
+	end
+	if type(palette) ~= "table" then
+		return false, "The theme palette is not a table."
+	end
+	local entry = {}
+	for key, value in pairs(palette) do
+		entry[key] = value
+	end
+	for _, key in ipairs(COLOR_KEYS) do
+		if typeof(entry[key]) ~= "Color3" then
+			entry[key] = Nova.Theme[key]
+		end
+	end
+	entry.Corner = typeof(entry.Corner) == "number" and entry.Corner or (Nova.Theme.Corner or 8)
+	self.Custom[name] = entry
+	self:SaveSettings()
+	if not silent then
+		self:SetTheme(name)
+	end
+	return true
+end
+
+function ThemeManager:ExportTheme(name)
+	local palette = self.Custom[name] or Nova.Themes[name]
+	if type(palette) ~= "table" then
+		return nil, "Theme not found."
+	end
+	local encoded = Util.encode(self:SerializePalette(palette))
+	if not encoded then
+		return nil, "Could not encode the theme."
+	end
+	return encoded
+end
+
+function ThemeManager:ImportTheme(name, text, silent)
+	local data = Util.decode(text or "")
+	local palette = self:DeserializePalette(data)
+	if not palette then
+		return false, "The theme file is not valid."
+	end
+	return self:CreateTheme(name, palette, silent)
 end
 
 function ThemeManager:Destroy()
@@ -1626,7 +1805,17 @@ Notification.Container = nil
 Notification.Active = {}
 Notification.Queue = {}
 Notification.MaxVisible = 4
+Notification.Position = "BottomRight"
 Notification.Mast = Util.Maid.new()
+
+local NOTIFICATION_POSITIONS = {
+	TopLeft = { Anchor = Vector2.new(0, 0), Position = UDim2.new(0, 16, 0, 16) },
+	TopRight = { Anchor = Vector2.new(1, 0), Position = UDim2.new(1, -16, 0, 16) },
+	TopCenter = { Anchor = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 16) },
+	BottomLeft = { Anchor = Vector2.new(0, 1), Position = UDim2.new(0, 16, 1, -16) },
+	BottomRight = { Anchor = Vector2.new(1, 1), Position = UDim2.new(1, -16, 1, -16) },
+	BottomCenter = { Anchor = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -16) },
+}
 
 local function typeColor(kind)
 	if kind == "Success" then
@@ -1655,16 +1844,19 @@ function Notification:Init()
 		return
 	end
 	self.Gui = Util.newScreenGui("NovaNotifications", 140)
+	local preset = NOTIFICATION_POSITIONS[self.Position] or NOTIFICATION_POSITIONS.BottomRight
 	self.Container = Util.new("Frame", {
 		Name = "Container",
 		Parent = self.Gui,
 		BackgroundTransparency = 1,
-		AnchorPoint = Vector2.new(1, 1),
-		Position = UDim2.new(1, -16, 1, -16),
+		AnchorPoint = preset.Anchor,
+		Position = preset.Position,
 		Size = UDim2.new(0, 300, 0, 0),
 		AutomaticSize = Enum.AutomaticSize.Y,
 	})
-	Util.list(self.Container, 8)
+	local list = Util.list(self.Container, 8)
+	list.VerticalAlignment = preset.Anchor.Y == 1 and Enum.VerticalAlignment.Bottom or Enum.VerticalAlignment.Top
+	list.HorizontalAlignment = preset.Anchor.X == 1 and Enum.HorizontalAlignment.Right or Enum.HorizontalAlignment.Left
 end
 
 function Notification:SetVisible(visible)
@@ -1673,12 +1865,61 @@ function Notification:SetVisible(visible)
 	end
 end
 
+function Notification:SetPosition(position)
+	local preset = NOTIFICATION_POSITIONS[tostring(position or "")]
+	if not preset then
+		return false, "Unknown notification position."
+	end
+	self.Position = tostring(position)
+	if self.Container then
+		self.Container.AnchorPoint = preset.Anchor
+		self.Container.Position = preset.Position
+		local list = self.Container:FindFirstChildOfClass("UIListLayout")
+		if list then
+			list.VerticalAlignment = preset.Anchor.Y == 1 and Enum.VerticalAlignment.Bottom or Enum.VerticalAlignment.Top
+			list.HorizontalAlignment = preset.Anchor.X == 1 and Enum.HorizontalAlignment.Right
+				or (preset.Anchor.X == 0.5 and Enum.HorizontalAlignment.Center or Enum.HorizontalAlignment.Left)
+		end
+	end
+	return true
+end
+
+function Notification:SetMaxVisible(count)
+	self.MaxVisible = Util.clamp(math.floor(tonumber(count) or self.MaxVisible), 1, 8)
+	while #self.Active > self.MaxVisible do
+		local oldest = self.Active[1]
+		if not oldest or type(oldest.Close) ~= "function" then
+			break
+		end
+		oldest.Close()
+	end
+	self:ProcessQueue()
+	return self.MaxVisible
+end
+
+function Notification:Count()
+	return #self.Active
+end
+
 function Notification:Push(config)
 	config = config or {}
 	if Nova.Unloaded or self.Destroyed then
 		return nil
 	end
 	self:Init()
+	-- A repeated key replaces the old toast instead of stacking duplicates.
+	if config.Key ~= nil then
+		for index = #self.Active, 1, -1 do
+			local entry = self.Active[index]
+			if entry.Key == config.Key then
+				entry.Closed = true
+				if entry.Instance and entry.Instance.Parent then
+					entry.Instance:Destroy()
+				end
+				table.remove(self.Active, index)
+			end
+		end
+	end
 	if #self.Active >= self.MaxVisible then
 		table.insert(self.Queue, config)
 		return nil
@@ -1703,6 +1944,9 @@ function Notification:Create(config)
 	local kind = config.Type or "Info"
 	local accent = typeColor(kind)
 	local duration = tonumber(config.Duration) or 3
+	if config.Persistent == true then
+		duration = 0
+	end
 	local viewport = Util.viewport()
 	local width = math.min(300, math.max(180, viewport.X - 40))
 
@@ -1719,7 +1963,10 @@ function Notification:Create(config)
 	})
 	Util.corner(toast, Nova.Theme.Corner + 2)
 	local stroke = Util.stroke(toast, Nova.Theme.Border, 1, 0.25)
-	Util.pad(toast, 12, 12, 14, 13)
+	local progressOffset = 0
+	local actionRow = nil
+	local hasActions = type(config.Actions) == "table" and #config.Actions > 0
+	Util.pad(toast, 12, 12, hasActions and 44 or 14, 13)
 
 	local bar = Util.new("Frame", {
 		Name = "AccentBar",
@@ -1786,6 +2033,72 @@ function Notification:Create(config)
 	})
 	description.Visible = tostring(config.Description or "") ~= ""
 
+	-- Optional action buttons ("Open", "Undo", "Copy"...). They sit under the
+		-- description and the toast grows with them.
+	local actions = config.Actions
+	if type(actions) == "table" and #actions > 0 then
+		local row = Util.new("Frame", {
+			Name = "Actions",
+			Parent = toast,
+			BackgroundTransparency = 1,
+			Position = UDim2.new(0, 45, 0, 34),
+			Size = UDim2.new(1, -57, 0, 22),
+		})
+		Util.list(row, 6, true)
+		actionRow = row
+		local shown = 0
+		for _, action in ipairs(actions) do
+			if shown >= 3 then
+				break
+			end
+			local text = type(action) == "table" and tostring(action.Text or action.Name or "Action") or tostring(action)
+			local callback = type(action) == "table" and action.Callback or nil
+			shown = shown + 1
+			local button = Util.new("TextButton", {
+				Name = "Action_" .. Util.slug(text),
+				Parent = row,
+				BackgroundColor3 = accent,
+				BackgroundTransparency = 0.86,
+				BorderSizePixel = 0,
+				Size = UDim2.new(0, math.max(52, #text * 7 + 16), 1, 0),
+				LayoutOrder = shown,
+				AutoButtonColor = false,
+				Text = text,
+				TextColor3 = accent,
+				TextSize = 11,
+				Font = Enum.Font.GothamBold,
+			})
+			Util.corner(button, 5)
+			local actionStroke = Util.stroke(button, accent, 1, 0.6)
+			button.MouseEnter:Connect(function()
+				button.BackgroundTransparency = 0.65
+				actionStroke.Transparency = 0.2
+			end)
+			button.MouseLeave:Connect(function()
+				button.BackgroundTransparency = 0.86
+				actionStroke.Transparency = 0.6
+			end)
+			button.MouseButton1Click:Connect(function()
+				Nova.Sound:Play("Click")
+				if type(callback) == "function" then
+					Util.call(callback, entry)
+				end
+				if type(action) == "table" and action.Close ~= false then
+					entry.Close()
+				end
+			end)
+		end
+	end
+
+	-- Long descriptions push the actions down once the text is laid out.
+	if actionRow then
+		task.defer(function()
+			if actionRow.Parent and description.Parent then
+				actionRow.Position = UDim2.new(0, 45, 0, 17 + description.AbsoluteSize.Y + 4)
+			end
+		end)
+	end
+
 	local progress = Util.new("Frame", {
 		Name = "Progress",
 		Parent = toast,
@@ -1804,6 +2117,7 @@ function Notification:Create(config)
 		Instance = toast,
 		Kind = kind,
 		Closed = false,
+		Key = config.Key,
 	}
 
 	local closed = false
@@ -1937,10 +2251,15 @@ function KeybindManager:_bindInput()
 		if gameProcessed or not self.Enabled then
 			return
 		end
-		if input.UserInputType ~= Enum.UserInputType.Keyboard then
+		local isKeyboard = input.UserInputType == Enum.UserInputType.Keyboard
+		local isMouse = input.UserInputType == Enum.UserInputType.MouseButton1
+			or input.UserInputType == Enum.UserInputType.MouseButton2
+			or input.UserInputType == Enum.UserInputType.MouseButton3
+		if not isKeyboard and not isMouse then
 			return
 		end
-		if input.KeyCode == Enum.KeyCode.Unknown or Util.isModifierKey(input.KeyCode) then
+		local pressed = isKeyboard and input.KeyCode or input.UserInputType
+		if isKeyboard and (input.KeyCode == Enum.KeyCode.Unknown or Util.isModifierKey(input.KeyCode)) then
 			return
 		end
 		local modifiers = Util.modifiers()
@@ -1949,7 +2268,7 @@ function KeybindManager:_bindInput()
 			table.insert(entries, entry)
 		end
 		for _, entry in ipairs(entries) do
-			if entry.Key and not entry.Disabled and entry.Key == input.KeyCode then
+			if entry.Key and not entry.Disabled and entry.Key == pressed then
 				if Util.sameCombo(entry.Key, entry.Modifiers, entry.Key, modifiers) then
 					self:Activate(entry)
 				end
@@ -2062,6 +2381,19 @@ function KeybindManager:ComboString(entry)
 	return Util.comboString(entry.Key, entry.Modifiers)
 end
 
+function KeybindManager:GetAll()
+	local list = {}
+	for index, entry in ipairs(self.Entries) do
+		list[index] = entry
+	end
+	return list
+end
+
+function KeybindManager:Clear()
+	self.Entries = {}
+	self:FireChanged()
+end
+
 function KeybindManager:List()
 	local list = {}
 	for _, entry in ipairs(self.Entries) do
@@ -2138,6 +2470,8 @@ function ConfigManager.new(storage)
 		Current = nil,
 		Mast = Util.Maid.new(),
 		Listeners = {},
+		AutoSave = false,
+		AutoSaveInterval = 12,
 		Loaded = false,
 	}, ConfigManager)
 	self:LoadSettings()
@@ -2391,6 +2725,8 @@ function ConfigManager:SaveSettings()
 	end
 	local encoded = Util.encode({
 		AutoLoad = self.AutoLoad,
+		AutoSave = self.AutoSave,
+		AutoSaveInterval = self.AutoSaveInterval,
 		Current = self.Current,
 	})
 	if not encoded then
@@ -2413,8 +2749,15 @@ function ConfigManager:LoadSettings()
 		return
 	end
 	self.AutoLoad = data.AutoLoad == true
+	self.AutoSave = data.AutoSave == true
+	if typeof(data.AutoSaveInterval) == "number" then
+		self.AutoSaveInterval = Util.clamp(data.AutoSaveInterval, 5, 300)
+	end
 	if type(data.Current) == "string" and Util.validConfigName(data.Current) then
 		self.Current = data.Current
+	end
+	if self.AutoSave then
+		self:StartAutoSave()
 	end
 end
 
@@ -2438,8 +2781,96 @@ function ConfigManager:LoadAutoload()
 	return ok
 end
 
+-- Export / import lets a script share a whole configuration as text.
+function ConfigManager:Export(name)
+	if not Util.validConfigName(name) then
+		return nil, "Invalid configuration name."
+	end
+	if not self:CanUseStorage() then
+		return nil, "Configuration storage is not available."
+	end
+	if not self.Storage:Exists(name) then
+		return nil, "Configuration does not exist."
+	end
+	local content = self.Storage:Read(name)
+	if not content then
+		return nil, "Could not read the configuration."
+	end
+	return content
+end
+
+function ConfigManager:Import(name, text, overwrite, applyNow)
+	if not Util.validConfigName(name) then
+		return false, "Invalid configuration name."
+	end
+	if not self:CanUseStorage() then
+		return false, "Configuration storage is not available."
+	end
+	local data = Util.decode(text or "")
+	if type(data) ~= "table" or type(data.Values) ~= "table" then
+		return false, "The configuration text is not valid."
+	end
+	if self.Storage:Exists(name) and overwrite ~= true then
+		return false, "exists"
+	end
+	local encoded = Util.encode(data)
+	if not encoded then
+		return false, "Could not encode the configuration."
+	end
+	local ok, err = self.Storage:Save(name, encoded)
+	if not ok then
+		return false, tostring(err)
+	end
+	self:FireChanged()
+	if applyNow then
+		return self:Load(name)
+	end
+	return true
+end
+
+function ConfigManager:SetAutoSave(enabled, interval)
+	self.AutoSave = enabled and true or false
+	if interval ~= nil then
+		self.AutoSaveInterval = Util.clamp(tonumber(interval) or 12, 5, 300)
+	end
+	self:SaveSettings()
+	if self.AutoSave then
+		self:StartAutoSave()
+	else
+		self:StopAutoSave()
+	end
+	return self.AutoSave
+end
+
+-- A light background writer: every few seconds the current configuration is
+-- refreshed in place, so a crash never loses more than one interval.
+function ConfigManager:StartAutoSave()
+	if self.AutoSaveThread then
+		return
+	end
+	self.AutoSaveThread = true
+	task.spawn(function()
+		while self.AutoSaveThread and Nova.Alive and not Nova.Unloaded do
+			task.wait(tonumber(self.AutoSaveInterval) or 12)
+			if self.AutoSaveThread and self.AutoSave and self.Current and self:CanUseStorage() then
+				local encoded = Util.encode(self:Collect())
+				if encoded then
+					pcall(function()
+						self.Storage:Save(self.Current, encoded)
+					end)
+				end
+			end
+		end
+	end)
+end
+
+function ConfigManager:StopAutoSave()
+	self.AutoSaveThread = false
+end
+
 function ConfigManager:Destroy()
 	self:FireChanged()
+	self.AutoSaveThread = false
 	self.Entries = {}
 	self.Order = {}
 	self.Listeners = {}
@@ -2699,6 +3130,11 @@ function ElementMethods:SetVisible(visible)
 	end
 end
 
+function ElementMethods:SetValue(value)
+	-- Loud version of Set: runs the element callback.
+	return self:Set(value, false)
+end
+
 function ElementMethods:Destroy()
 	Components.Destroy(self)
 end
@@ -2844,6 +3280,55 @@ function Components.HoverFor(element, options)
 	return item
 end
 
+
+--==================================================================
+-- Stable ids (keep saved configurations valid across script updates)
+--==================================================================
+
+-- Keys used to be a running counter, so inserting one element shifted every
+-- later key and silently invalidated saved files. The id is now the readable
+-- path (tab_section_name) plus a suffix when two elements share a path.
+Components.Ids = Components.Ids or {}
+
+function Components.StableId(context, name, explicit)
+	local id = nil
+	if explicit ~= nil and tostring(explicit) ~= "" then
+		id = Util.slug(tostring(explicit))
+	else
+		local parts = {}
+		local function add(value)
+			if value ~= nil and tostring(value) ~= "" then
+				table.insert(parts, Util.slug(tostring(value)))
+			end
+		end
+		add(context.Tab and context.Tab.Name)
+		add(context.Section and context.Section.Name)
+		add(context.Subsection and context.Subsection.Name)
+		add(name)
+		if #parts == 0 then
+			parts[1] = "element"
+		end
+		id = table.concat(parts, "_"):gsub("_+", "_"):gsub("^_", ""):gsub("_$", "")
+	end
+	if id == "" then
+		id = "element"
+	end
+	local index = Components.Ids[id]
+	if index == nil then
+		Components.Ids[id] = 1
+		return id
+	end
+	while true do
+		index = index + 1
+		local candidate = string.format("%s_%d", id, index)
+		if not Components.Ids[candidate] then
+			Components.Ids[id] = index
+			Components.Ids[candidate] = 1
+			return candidate
+		end
+	end
+end
+
 function Components.Base(context, config, kind, options)
 	options = options or {}
 	config = config or {}
@@ -2859,7 +3344,8 @@ function Components.Base(context, config, kind, options)
 
 	element.Name = tostring(config.Name or kind)
 	element.Description = config.Description ~= nil and tostring(config.Description) or nil
-	element.Id = Util.uid(Util.slug(tostring((context.Tab and context.Tab.Name) or "tab") .. "_" .. element.Name))
+	element.Tag = config.Tag
+	element.Id = Components.StableId(context, element.Name, config.Id)
 
 	local hasDescription = element.Description ~= nil and element.Description ~= ""
 	local height = options.Height or (hasDescription and 46 or 36)
@@ -2984,6 +3470,15 @@ function Components.Base(context, config, kind, options)
 	element.Section = context.Section
 	element.Subsection = context.Subsection
 
+	-- Sections keep their own element list so a section can be destroyed on its
+	-- own without leaving configuration entries or search rows behind.
+	if context.Section and type(context.Section.Elements) == "table" then
+		table.insert(context.Section.Elements, element)
+	end
+	if context.Subsection and type(context.Subsection.Elements) == "table" then
+		table.insert(context.Subsection.Elements, element)
+	end
+
 	if context.Mast then
 		context.Mast:Add(function()
 			Components.Destroy(element)
@@ -3013,11 +3508,48 @@ end
 -- Button
 --==================================================================
 
+local BUTTON_VARIANTS = {
+	Default = "Text",
+	Accent = "Accent",
+	Danger = "Error",
+	Success = "Success",
+	Warning = "Warning",
+	Ghost = "SubText",
+}
+
 function Components.Button(context, config)
 	config = config or {}
+	local variantKey = BUTTON_VARIANTS[config.Variant or "Default"] or "Text"
 	local element = Components.Base(context, config, "Button", {
 		Icon = config.Icon,
+		RightWidth = config.RightText and 78 or 0,
 	})
+
+	-- Variant styling: the title (and the optional right hint) inherits the
+	-- variant color, so destructive actions can be styled inline.
+	if variantKey ~= "Text" and element.NameLabel then
+		Components.Bind(element.Mast, element.NameLabel, "TextColor3", variantKey)
+		if element.IconLabel then
+			Components.Bind(element.Mast, element.IconLabel, "TextColor3", variantKey)
+		end
+	end
+
+	if config.RightText and element.Right then
+		local hint = Util.new("TextLabel", {
+			Name = "Hint",
+			Parent = element.Right,
+			BackgroundTransparency = 1,
+			Size = UDim2.fromScale(1, 1),
+			Text = tostring(config.RightText),
+			TextSize = 10,
+			Font = Enum.Font.GothamBold,
+			TextXAlignment = Enum.TextXAlignment.Right,
+			TextTruncate = Enum.TextTruncate.AtEnd,
+			ZIndex = Z.Control,
+		})
+		Components.Bind(element.Mast, hint, "TextColor3", "SubText")
+		element.HintLabel = hint
+	end
 
 	local button = Util.new("TextButton", {
 		Name = "ClickArea",
@@ -3049,6 +3581,9 @@ function Components.Button(context, config)
 	end
 
 	local function activate()
+		if element.Disabled then
+			return
+		end
 		Nova.Sound:Play("Click")
 		flash()
 		if config.Copy ~= nil and config.Copy ~= false then
@@ -3076,6 +3611,23 @@ function Components.Button(context, config)
 	element.Mast:Add(button.MouseButton1Click:Connect(activate))
 
 	element.Click = activate
+	element.SetText = function(self, text)
+		self:SetName(text)
+	end
+	element.SetEnabled = function(self, enabled)
+		self.Disabled = enabled == false
+		if self.Row then
+			Util.setProp(self.Row, "GroupTransparency", self.Disabled and 0.55 or 0)
+		end
+		if self.ClickArea then
+			self.ClickArea.Active = not self.Disabled
+		end
+	end
+
+	if config.Enabled == false then
+		element:SetEnabled(false)
+	end
+
 	return element
 end
 
@@ -3240,7 +3792,15 @@ function Components.Slider(context, config)
 	if max <= min then
 		max = min + 1
 	end
-	local step = tonumber(config.Step or config.Increment) or 1
+	local decimals = tonumber(config.Decimals)
+	if decimals then
+		decimals = Util.clamp(math.floor(decimals), 0, 6)
+	end
+	local step = tonumber(config.Step or config.Increment)
+	if not step and decimals then
+		step = 1 / (10 ^ decimals)
+	end
+	step = step or 1
 	if step <= 0 then
 		step = 1
 	end
@@ -3347,11 +3907,19 @@ function Components.Slider(context, config)
 				return tostring(text)
 			end
 		end
-		local suffix = config.Suffix or ""
-		if step >= 1 then
+		local suffix = tostring(config.Suffix or config.Unit or "")
+		local places = decimals
+		if not places then
+			if step >= 1 then
+				places = 0
+			else
+				places = Util.clamp(math.ceil(-math.log(step, 10) - 1e-9), 0, 6)
+			end
+		end
+		if places <= 0 then
 			return tostring(math.floor(current + 0.5)) .. suffix
 		end
-		return string.format("%.2f", current) .. suffix
+		return string.format("%." .. tostring(places) .. "f", current) .. suffix
 	end
 
 	local dragging = false
@@ -3415,6 +3983,8 @@ function Components.Slider(context, config)
 	end))
 
 	element.Value = value
+	element.ValueLabel = valueLabel
+	element.Track = track
 	applyVisuals(true)
 	setValue(value, true, true)
 
@@ -4284,6 +4854,32 @@ local function buildDropdown(context, config, isMulti)
 	element.SetOptions = function(self, list, silent)
 		sourceOptions = list or {}
 		rebuild()
+		-- Keep the value pointing at a real option: a removed option used to
+		-- stay selected and Get() returned a value the list no longer had.
+		if isMulti then
+			local valid = {}
+			for _, option in ipairs(options) do
+				if selectedMap[option.Value] then
+					valid[option.Value] = true
+				end
+			end
+			setMulti(valid, true)
+		else
+			local stillValid = false
+			if singleValue ~= nil then
+				for _, option in ipairs(options) do
+					if option.Value == singleValue then
+						stillValid = true
+						break
+					end
+				end
+			end
+			if not stillValid then
+				singleValue = nil
+				element.Value = nil
+				refreshDisplay()
+			end
+		end
 		if not silent then
 			Util.call(config.OnOptionsChanged, self)
 		end
@@ -4608,10 +5204,14 @@ function Components.Keybind(context, config)
 		chipStroke.Color = Nova.Theme.Accent
 		chipStroke.Transparency = 0
 		listenConnection = UserInputService.InputBegan:Connect(function(input, processed)
-			if input.UserInputType ~= Enum.UserInputType.Keyboard then
+			local isKeyboard = input.UserInputType == Enum.UserInputType.Keyboard
+			local isMouse = input.UserInputType == Enum.UserInputType.MouseButton1
+				or input.UserInputType == Enum.UserInputType.MouseButton2
+				or input.UserInputType == Enum.UserInputType.MouseButton3
+			if not isKeyboard and not isMouse then
 				return
 			end
-			local key = input.KeyCode
+			local key = isKeyboard and input.KeyCode or input.UserInputType
 			if key == Enum.KeyCode.Escape then
 				stopListening()
 				return
@@ -4692,7 +5292,11 @@ function Components.Keybind(context, config)
 		if not key then
 			return false
 		end
-		return Nova.Keybinds:Set(entry, key, modifiers) == true
+		local applied, conflict = Nova.Keybinds:Set(entry, key, modifiers)
+		if applied == true then
+			return true
+		end
+		return false, conflict
 	end
 
 	element.Get = function(self)
@@ -5115,6 +5719,637 @@ end
 -- Search and container helpers
 --==================================================================
 
+--==================================================================
+-- Progress bar
+--==================================================================
+
+-- A read-only progress row. Value can be driven by any game loop:
+--     bar:Set(75)  bar:Add(5)  bar:Get()
+function Components.ProgressBar(context, config)
+	config = config or {}
+	local minValue = tonumber(config.Min) or 0
+	local maxValue = tonumber(config.Max) or 100
+	if maxValue <= minValue then
+		maxValue = minValue + 1
+	end
+
+	local element = Components.Base(context, config, "ProgressBar", {
+		Icon = config.Icon,
+		RightWidth = 64,
+		Height = config.Description and 56 or 46,
+	})
+
+	local trackArea = Util.new("Frame", {
+		Name = "TrackArea",
+		Parent = element.Content,
+		BackgroundTransparency = 1,
+		Position = UDim2.new(0, 10, 1, -16),
+		Size = UDim2.new(1, -20, 0, 6),
+		ZIndex = Z.Control,
+	})
+
+	local track = Util.new("Frame", {
+		Name = "Track",
+		Parent = trackArea,
+		BackgroundColor3 = Nova.Theme.Element,
+		BorderSizePixel = 0,
+		Size = UDim2.fromScale(1, 1),
+		ZIndex = Z.Control,
+	})
+	Util.corner(track, 3)
+	Components.Bind(element.Mast, track, "BackgroundColor3", "Element")
+
+	local fill = Util.new("Frame", {
+		Name = "Fill",
+		Parent = track,
+		BackgroundColor3 = Nova.Theme.Accent,
+		BorderSizePixel = 0,
+		Size = UDim2.fromScale(0, 1),
+		ZIndex = Z.Control,
+	})
+	Util.corner(fill, 3)
+	Components.Bind(element.Mast, fill, "BackgroundColor3", "Accent")
+
+	local valueLabel = Util.new("TextLabel", {
+		Name = "Value",
+		Parent = element.Right,
+		BackgroundTransparency = 1,
+		Size = UDim2.fromScale(1, 1),
+		Text = "",
+		TextSize = 12,
+		Font = Enum.Font.GothamBold,
+		TextXAlignment = Enum.TextXAlignment.Right,
+		TextYAlignment = Enum.TextYAlignment.Center,
+		ZIndex = Z.Control,
+	})
+	Components.Bind(element.Mast, valueLabel, "TextColor3", "Accent")
+
+	local value = Util.clamp(tonumber(config.Default or config.Value) or minValue, minValue, maxValue)
+
+	local function format(current)
+		if type(config.Format) == "function" then
+			local ok, text = pcall(config.Format, current, maxValue)
+			if ok and text ~= nil then
+				return tostring(text)
+			end
+		end
+		local suffix = tostring(config.Suffix or "")
+		if config.ShowTotal ~= false then
+			return string.format("%d / %d%s", math.floor(current + 0.5), math.floor(maxValue + 0.5), suffix)
+		end
+		return string.format("%d%%%s", math.floor(current / maxValue * 100 + 0.5), suffix)
+	end
+
+	local function render(instant)
+		local alpha = 0
+		if maxValue > minValue then
+			alpha = (value - minValue) / (maxValue - minValue)
+		end
+		alpha = Util.clamp(alpha, 0, 1)
+		if instant then
+			fill.Size = UDim2.fromScale(alpha, 1)
+		else
+			Util.tween(fill, { Size = UDim2.fromScale(alpha, 1) }, 0.22)
+		end
+		valueLabel.Text = format(value)
+		local custom = config.Color
+		if type(custom) == "function" then
+			local ok, color = pcall(custom, value, element)
+			if ok and typeof(color) == "Color3" then
+				fill.BackgroundColor3 = color
+			end
+		end
+	end
+
+	local function setValue(newValue, silent, instant)
+		local numeric = tonumber(newValue)
+		if numeric == nil then
+			numeric = minValue
+		end
+		numeric = Util.clamp(numeric, minValue, maxValue)
+		local changed = numeric ~= value
+		value = numeric
+		element.Value = value
+		render(instant)
+		if changed and not silent then
+			Util.call(config.Callback, value, element)
+		end
+		return value
+	end
+
+	element.Set = function(self, newValue, silent)
+		return setValue(newValue, silent ~= false)
+	end
+	element.Get = function(self)
+		return value
+	end
+	element.Add = function(self, amount, silent)
+		return setValue(value + (tonumber(amount) or 0), silent ~= false)
+	end
+	element.SetRange = function(self, newMin, newMax)
+		minValue = tonumber(newMin) or minValue
+		maxValue = tonumber(newMax) or maxValue
+		if maxValue <= minValue then
+			maxValue = minValue + 1
+		end
+		setValue(value, true, true)
+	end
+
+	element.Value = value
+	element.ValueLabel = valueLabel
+	element.Fill = fill
+	render(true)
+
+	Components.ConfigBind(element,
+		function()
+			return value
+		end,
+		function(saved)
+			if type(saved) ~= "number" then
+				return false
+			end
+			setValue(saved, true, true)
+			return true
+		end
+	)
+
+	return element
+end
+
+--==================================================================
+-- Multi line text area
+--==================================================================
+
+function Components.TextArea(context, config)
+	config = config or {}
+	local element = Components.Base(context, config, "TextArea", {
+		Icon = config.Icon,
+	})
+
+	local hasDescription = element.HasDescription
+	local limit = tonumber(config.MaxLength)
+	local boxTop = hasDescription and 44 or 24
+	local boxHeight = tonumber(config.Height) or 54
+	local counterHeight = limit and 14 or 0
+	local height = boxTop + boxHeight + counterHeight + (hasDescription and 4 or 8)
+
+	element.Height = height
+	element.Row.Size = UDim2.new(1, 0, 0, height)
+	element.Content.Size = UDim2.new(1, 0, 0, height)
+	element.NameLabel.Position = UDim2.new(0, element.NameLabel.Position.X.Offset, 0, 6)
+	element.NameLabel.Size = UDim2.new(1, element.NameLabel.Size.X.Offset, 0, 16)
+	element.NameLabel.TextYAlignment = Enum.TextYAlignment.Top
+	if element.DescriptionLabel then
+		element.DescriptionLabel.Position = UDim2.new(0, element.DescriptionLabel.Position.X.Offset, 0, 22)
+	end
+
+	local box = Util.new("Frame", {
+		Name = "Box",
+		Parent = element.Content,
+		BackgroundColor3 = Nova.Theme.Element,
+		BorderSizePixel = 0,
+		Position = UDim2.new(0, 10, 0, boxTop),
+		Size = UDim2.new(1, -20, 0, boxHeight),
+		ClipsDescendants = true,
+		ZIndex = Z.Control,
+	})
+	Util.corner(box, 5)
+	Components.Bind(element.Mast, box, "BackgroundColor3", "Element")
+	local boxStroke = Util.stroke(box, Nova.Theme.Border, 1, 0.5)
+
+	local textBox = Util.new("TextBox", {
+		Name = "Text",
+		Parent = box,
+		BackgroundTransparency = 1,
+		Position = UDim2.new(0, 8, 0, 6),
+		Size = UDim2.new(1, -16, 1, -12),
+		Text = tostring(config.Default or config.Text or ""),
+		PlaceholderText = tostring(config.Placeholder or "Type here..."),
+		PlaceholderColor3 = Nova.Theme.SubText,
+		TextColor3 = Nova.Theme.Text,
+		TextSize = 12,
+		Font = Enum.Font.Gotham,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		TextYAlignment = Enum.TextYAlignment.Top,
+		TextWrapped = true,
+		MultiLine = true,
+		ClearTextOnFocus = false,
+		ZIndex = Z.Control,
+	})
+	Components.Bind(element.Mast, textBox, "TextColor3", "Text")
+	Components.Bind(element.Mast, textBox, "PlaceholderColor3", "SubText")
+
+	local counter = nil
+	if limit then
+		counter = Util.new("TextLabel", {
+			Name = "Counter",
+			Parent = element.Content,
+			BackgroundTransparency = 1,
+			Text = string.format("%d / %d", #textBox.Text, limit),
+			TextSize = 10,
+			Font = Enum.Font.Gotham,
+			TextXAlignment = Enum.TextXAlignment.Right,
+			Position = UDim2.new(0, 10, 0, boxTop + boxHeight + 2),
+			Size = UDim2.new(1, -20, 0, 12),
+			ZIndex = Z.Label,
+		})
+		Components.Bind(element.Mast, counter, "TextColor3", "SubText")
+	end
+
+	local committed = textBox.Text
+	local trimming = false
+
+	element.Mast:Add(textBox:GetPropertyChangedSignal("Text"):Connect(function()
+		local text = textBox.Text
+		if limit and #text > limit and not trimming then
+			trimming = true
+			textBox.Text = text:sub(1, limit)
+			trimming = false
+			text = textBox.Text
+		end
+		if counter then
+			counter.Text = string.format("%d / %d", #text, limit)
+		end
+	end))
+
+	element.Mast:Add(textBox.Focused:Connect(function()
+		boxStroke.Color = Nova.Theme.Accent
+		boxStroke.Transparency = 0.1
+	end))
+	element.Mast:Add(textBox.FocusLost:Connect(function()
+		boxStroke.Color = Nova.Theme.Border
+		boxStroke.Transparency = 0.5
+		local text = textBox.Text
+		if text ~= committed then
+			committed = text
+			Util.call(config.Callback, text, element)
+		end
+	end))
+
+	element.TextBox = textBox
+
+	element.Set = function(self, value, silent)
+		textBox.Text = tostring(value or "")
+		committed = textBox.Text
+		if counter then
+			counter.Text = string.format("%d / %d", #committed, limit)
+		end
+		if silent == false then
+			Util.call(config.Callback, committed, self)
+		end
+	end
+
+	element.Get = function(self)
+		return textBox.Text
+	end
+
+	element.Append = function(self, text)
+		local value = textBox.Text
+		if value ~= "" and config.JoinWith then
+			value = value .. tostring(config.JoinWith)
+		end
+		self:Set(value .. tostring(text or ""))
+	end
+
+	element.Clear = function(self, silent)
+		self:Set("", silent)
+	end
+
+	Components.ConfigBind(element,
+		function()
+			return textBox.Text
+		end,
+		function(saved)
+			if type(saved) ~= "string" then
+				return false
+			end
+			textBox.Text = saved
+			committed = saved
+			return true
+		end
+	)
+
+	return element
+end
+
+--==================================================================
+-- Radio group (segmented single choice)
+--==================================================================
+
+function Components.RadioGroup(context, config)
+	config = config or {}
+	local element = Components.Base(context, config, "RadioGroup", {
+		Icon = config.Icon,
+		Height = config.Description and 60 or 50,
+	})
+
+	local sourceOptions = config.Options or {}
+	local options = {}
+	local buttons = {}
+	local selected = nil
+
+	local hasDescription = element.HasDescription
+	local barTop = hasDescription and 42 or 22
+	local height = barTop + 26 + 6
+	element.Height = height
+	element.Row.Size = UDim2.new(1, 0, 0, height)
+	element.Content.Size = UDim2.new(1, 0, 0, height)
+	if element.DescriptionLabel then
+		element.DescriptionLabel.Position = UDim2.new(0, element.DescriptionLabel.Position.X.Offset, 0, 22)
+	end
+
+	local bar = Util.new("Frame", {
+		Name = "Bar",
+		Parent = element.Content,
+		BackgroundTransparency = 1,
+		Position = UDim2.new(0, 10, 0, barTop),
+		Size = UDim2.new(1, -20, 0, 26),
+		ZIndex = Z.Control,
+	})
+	Util.list(bar, 3, true)
+
+	local function render()
+		for _, entry in ipairs(buttons) do
+			local active = entry.Value == selected
+			entry.Button.BackgroundColor3 = active and Nova.Theme.Accent or Nova.Theme.Element
+			entry.Label.TextColor3 = active and Nova.Theme.OnAccent or Nova.Theme.SubText
+			entry.Button.BackgroundTransparency = active and 0 or 0.2
+		end
+	end
+
+	local function select(value, silent)
+		local valid = false
+		for _, option in ipairs(options) do
+			if option.Value == value then
+				valid = true
+				break
+			end
+		end
+		if not valid then
+			return false
+		end
+		local changed = selected ~= value
+		selected = value
+		element.Value = value
+		render()
+		if changed and not silent then
+			Nova.Sound:Play("Click")
+			Util.call(config.Callback, selected, element)
+		end
+		return true
+	end
+
+	local function rebuild()
+		for _, entry in ipairs(buttons) do
+			entry.Button:Destroy()
+		end
+		buttons = {}
+		options = normalizeOptions(sourceOptions)
+		local count = math.max(#options, 1)
+		for index, option in ipairs(options) do
+			local button = Util.new("TextButton", {
+				Name = "Option_" .. Util.slug(option.Name),
+				Parent = bar,
+				BackgroundColor3 = Nova.Theme.Element,
+				BorderSizePixel = 0,
+				Size = UDim2.new(1 / count, -3, 1, 0),
+				LayoutOrder = index,
+				AutoButtonColor = false,
+				Text = "",
+				ZIndex = Z.Control,
+			})
+			Util.corner(button, 5)
+
+			local label = Util.new("TextLabel", {
+				Name = "Label",
+				Parent = button,
+				BackgroundTransparency = 1,
+				Size = UDim2.fromScale(1, 1),
+				Text = option.Name,
+				TextSize = 11,
+				Font = Enum.Font.GothamMedium,
+				TextTruncate = Enum.TextTruncate.AtEnd,
+				TextColor3 = Nova.Theme.SubText,
+				ZIndex = Z.Control,
+			})
+
+			table.insert(buttons, { Button = button, Label = label, Value = option.Value })
+
+			element.Mast:Add(button.MouseButton1Click:Connect(function()
+				select(option.Value, false)
+			end))
+		end
+		render()
+	end
+
+	element.Set = function(self, value, silent)
+		return select(tostring(value), silent ~= false)
+	end
+	element.Get = function(self)
+		return selected
+	end
+	element.SetOptions = function(self, list, silent)
+		sourceOptions = list or {}
+		rebuild()
+		if selected then
+			local stillValid = false
+			for _, option in ipairs(options) do
+				if option.Value == selected then
+					stillValid = true
+					break
+				end
+			end
+			if not stillValid then
+				selected = nil
+				element.Value = nil
+				render()
+			end
+		end
+		if not silent then
+			Util.call(config.OnOptionsChanged, self)
+		end
+	end
+	element.GetOptions = function(self)
+		local values = {}
+		for _, option in ipairs(options) do
+			table.insert(values, option.Value)
+		end
+		return values
+	end
+
+	rebuild()
+	if config.Default ~= nil then
+		select(tostring(config.Default), true)
+	end
+
+	-- Keep the custom coloring correct after a theme switch.
+	element.Mast:Add(ThemeManager:OnApply(function()
+		render()
+	end))
+
+	Components.ConfigBind(element,
+		function()
+			return selected
+		end,
+		function(saved)
+			if type(saved) ~= "string" then
+				return false
+			end
+			return select(saved, true)
+		end
+	)
+
+	return element
+end
+
+--==================================================================
+-- Stat row (label + highlighted value)
+--==================================================================
+
+function Components.Stat(context, config)
+	config = config or {}
+	local element = Components.Base(context, config, "Stat", {
+		Icon = config.Icon,
+		RightWidth = 96,
+		Height = config.Caption and 50 or 40,
+	})
+
+	local valueLabel = Util.new("TextLabel", {
+		Name = "Value",
+		Parent = element.Right,
+		BackgroundTransparency = 1,
+		Size = UDim2.new(1, 0, 0, config.Caption and 22 or 1),
+		Position = UDim2.new(0, 0, 0, config.Caption and 2 or 0),
+		Text = tostring(config.Default or config.Value or "—"),
+		TextSize = tonumber(config.TextSize) or 14,
+		Font = Enum.Font.GothamBold,
+		TextXAlignment = Enum.TextXAlignment.Right,
+		TextYAlignment = config.Caption and Enum.TextYAlignment.Top or Enum.TextYAlignment.Center,
+		TextTruncate = Enum.TextTruncate.AtEnd,
+		ZIndex = Z.Control,
+	})
+	Components.Bind(element.Mast, valueLabel, "TextColor3", "Accent")
+
+	local captionLabel = nil
+	if config.Caption then
+		captionLabel = Util.new("TextLabel", {
+			Name = "Caption",
+			Parent = element.Right,
+			BackgroundTransparency = 1,
+			Position = UDim2.new(0, 0, 0, 24),
+			Size = UDim2.new(1, 0, 0, 12),
+			Text = tostring(config.Caption),
+			TextSize = 10,
+			Font = Enum.Font.Gotham,
+			TextXAlignment = Enum.TextXAlignment.Right,
+			TextTruncate = Enum.TextTruncate.AtEnd,
+			ZIndex = Z.Control,
+		})
+		Components.Bind(element.Mast, captionLabel, "TextColor3", "SubText")
+	end
+
+	local value = tostring(config.Default or config.Value or "—")
+
+	element.Set = function(self, newValue, silent)
+		value = tostring(newValue or "—")
+		valueLabel.Text = value
+		if not silent then
+			Util.call(config.Callback, value, self)
+		end
+	end
+	element.Get = function(self)
+		return value
+	end
+	element.SetCaption = function(self, text)
+		if captionLabel then
+			captionLabel.Text = tostring(text or "")
+		end
+	end
+
+	return element
+end
+
+--==================================================================
+-- Chip / badge row
+--==================================================================
+
+function Components.Chip(context, config)
+	config = config or {}
+	local element = Components.Base(context, config, "Chip", {
+		Icon = config.Icon,
+		RightWidth = 104,
+		Height = 34,
+	})
+
+	local colorKey = config.Tone or "Accent"
+	local color = Nova.Theme[colorKey] or Nova.Theme.Accent
+
+	local pill = Util.new("Frame", {
+		Name = "Pill",
+		Parent = element.Right,
+		BackgroundColor3 = color,
+		BackgroundTransparency = 0.85,
+		BorderSizePixel = 0,
+		Size = UDim2.fromScale(1, 0.62),
+		AnchorPoint = Vector2.new(1, 0.5),
+		Position = UDim2.new(1, 0, 0.5, 0),
+		ZIndex = Z.Control,
+	})
+	Util.corner(pill, 999)
+	local pillStroke = Util.stroke(pill, color, 1, 0.45)
+
+	local label = Util.new("TextLabel", {
+		Name = "Text",
+		Parent = pill,
+		BackgroundTransparency = 1,
+		Size = UDim2.fromScale(1, 1),
+		Text = tostring(config.Text or config.Default or ""),
+		TextSize = 11,
+		Font = Enum.Font.GothamBold,
+		TextColor3 = color,
+		TextTruncate = Enum.TextTruncate.AtEnd,
+		ZIndex = Z.Control,
+	})
+
+	local function tint(nextColor)
+		if typeof(nextColor) ~= "Color3" then
+			return
+		end
+		color = nextColor
+		pill.BackgroundColor3 = nextColor
+		pillStroke.Color = nextColor
+		label.TextColor3 = nextColor
+	end
+
+	local text = tostring(config.Text or config.Default or "")
+
+	element.Set = function(self, newText, silent)
+		text = tostring(newText or "")
+		label.Text = text
+		if not silent then
+			Util.call(config.Callback, text, self)
+		end
+	end
+	element.Get = function(self)
+		return text
+	end
+	element.SetColor = function(self, nextColor)
+		tint(nextColor)
+	end
+	element.SetTone = function(self, tone)
+		tint(Nova.Theme[tone] or Nova.Theme.Accent)
+	end
+
+	element.Mast:Add(ThemeManager:OnApply(function(theme)
+		if config.Color then
+			return
+		end
+		tint(theme[colorKey] or theme.Accent)
+	end))
+
+	return element
+end
+
 function Components.ApplySearch(query)
 	local text = tostring(query or ""):lower():gsub("^%s+", ""):gsub("%s+$", "")
 	local active = #text > 0
@@ -5143,6 +6378,11 @@ Components.ElementKinds = {
 	"Label",
 	"Paragraph",
 	"Divider",
+	"ProgressBar",
+	"TextArea",
+	"RadioGroup",
+	"Stat",
+	"Chip",
 }
 
 function Components.AttachElementMethods(target)
@@ -5151,10 +6391,22 @@ function Components.AttachElementMethods(target)
 			return Components[kind](self._ctx, config)
 		end
 	end
+	-- Set() is silent by default so loading a configuration never re-runs game
+	-- logic. SetValue() is the loud version for scripts.
+	target.SetValue = function(self, value)
+		return self:Set(value, false)
+	end
 	target.SearchableDropdown = target.Dropdown
 	target.Textbox = target.Input
 	target.Multi = target.MultiDropdown
 	target.ColorPicker = target.Colorpicker
+	target.Progress = target.ProgressBar
+	target.Bar = target.ProgressBar
+	target.Area = target.TextArea
+	target.Multiline = target.TextArea
+	target.Radio = target.RadioGroup
+	target.Badge = target.Chip
+	target.Tag = target.Chip
 end
 
 --==================================================================
@@ -5311,6 +6563,28 @@ function TabMethods:IsActive()
 	return self.Window.ActiveTab == self
 end
 
+function TabMethods:SetBadge(count, color)
+	local badge = self.Badge
+	if not badge then
+		return false
+	end
+	local value = tonumber(count)
+	if not value or value <= 0 then
+		self.BadgeValue = nil
+		badge.Visible = false
+		return true
+	end
+	self.BadgeValue = math.floor(value)
+	badge.Text = self.BadgeValue > 99 and "99+" or tostring(self.BadgeValue)
+	badge.BackgroundColor3 = typeof(color) == "Color3" and color or Nova.Theme.Accent
+	badge.Visible = true
+	return true
+end
+
+function TabMethods:GetBadge()
+	return self.BadgeValue
+end
+
 function TabMethods:SetActive(active)
 	local highlight = self.Highlight
 	local label = self.Label
@@ -5342,6 +6616,7 @@ function TabMethods:Section(config)
 		Window = self.Window,
 		Index = #self.Sections + 1,
 		Subsections = {},
+		Elements = {},
 	}, SectionMethods)
 
 	local card = Util.new("Frame", {
@@ -5421,7 +6696,7 @@ function TabMethods:Section(config)
 	Components.AttachElementMethods(section)
 
 	table.insert(self.Sections, section)
-	Components.RegisterSearch({
+	section.Search = Components.RegisterSearch({
 		Kind = "Section",
 		Name = section.Name,
 		Tab = self,
@@ -5556,11 +6831,12 @@ function SectionMethods:Subsection(config)
 		Clip = self.Window.Columns,
 		Mast = self.Window.Mast,
 	}
+	subsection.Elements = {}
 
 	Components.AttachElementMethods(subsection)
 
 	table.insert(self.Subsections, subsection)
-	Components.RegisterSearch({
+	subsection.Search = Components.RegisterSearch({
 		Kind = "Subsection",
 		Name = subsection.Name,
 		Tab = self.Tab,
@@ -5594,6 +6870,11 @@ function SectionMethods:Destroy()
 	for _, subsection in ipairs(self.Subsections) do
 		subsection:Destroy()
 	end
+	for _, element in ipairs(self.Elements or {}) do
+		Components.Destroy(element)
+	end
+	self.Elements = {}
+
 	Components.UnregisterSearch(self.Search)
 	if self.Frame then
 		self.Frame:Destroy()
@@ -5628,6 +6909,10 @@ function SubsectionMethods:SetName(name)
 end
 
 function SubsectionMethods:Destroy()
+	for _, element in ipairs(self.Elements or {}) do
+		Components.Destroy(element)
+	end
+	self.Elements = {}
 	for _, child in ipairs(self.Body:GetChildren()) do
 		if child:IsA("GuiObject") then
 			child:Destroy()
@@ -5661,9 +6946,36 @@ function Window.new(config)
 	}, Window)
 
 	self.BaseSize = config.Size or UDim2.fromOffset(650, 450)
+	self.ScaleMultiplier = tonumber(config.Scale) or 1
+	self.Resizable = config.Resizable ~= false
 	self:_build()
 	self:_updateScale()
 	self:_bindToggleKey()
+	self:SetResizable(self.Resizable)
+
+	if config.SaveLayout ~= false then
+		pcall(function()
+			self:LoadLayout()
+		end)
+	end
+	if config.Status then
+		self:SetStatus(config.Status)
+	end
+	if config.Corner then
+		self:SetCorner(config.Corner)
+	end
+	if config.Transparency then
+		self:SetTransparency(config.Transparency)
+	end
+	if config.Blur then
+		self:SetBlur(true)
+		if config.BlurSize then
+			self:SetBlurSize(config.BlurSize)
+		end
+	end
+	if config.Maximized then
+		self:Maximize()
+	end
 
 	if config.Watermark ~= false and Nova.Watermark then
 		Nova.Watermark:SetTitle(self.Title)
@@ -5822,7 +7134,7 @@ function Window:_build()
 		Name = "SearchFrame",
 		Parent = self.TopBar,
 		Position = UDim2.new(0, 14, 0, 13),
-		Size = UDim2.new(1, -100, 0, 22),
+		Size = UDim2.new(1, -128, 0, 22),
 		BackgroundColor3 = Nova.Theme.SurfaceHigh,
 		BackgroundTransparency = 0.15,
 		BorderSizePixel = 0,
@@ -5899,7 +7211,7 @@ function Window:_build()
 		Parent = self.TopBar,
 		AnchorPoint = Vector2.new(1, 0),
 		Position = UDim2.new(1, -12, 0, 12),
-		Size = UDim2.fromOffset(54, 22),
+		Size = UDim2.fromOffset(84, 22),
 		BackgroundTransparency = 1,
 	})
 
@@ -5937,7 +7249,10 @@ function Window:_build()
 	self.MinimizeButton = controlButton(Util.Icons.minimize, 0, Nova.Theme.Text, function()
 		self:Minimize()
 	end)
-	self.CloseButton = controlButton(Util.Icons.close, 30, Nova.Theme.Error, function()
+	self.MaximizeButton = controlButton(Util.Icons.expand or "⤢", 30, Nova.Theme.Accent, function()
+		self:ToggleMaximize()
+	end)
+	self.CloseButton = controlButton(Util.Icons.close, 60, Nova.Theme.Error, function()
 		self:Hide()
 	end)
 
@@ -5949,6 +7264,22 @@ function Window:_build()
 		BackgroundTransparency = 1,
 		ClipsDescendants = true,
 	})
+
+	self.SearchHint = Util.new("TextLabel", {
+		Name = "SearchHint",
+		Parent = self.Columns,
+		BackgroundTransparency = 1,
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.new(0.5, 0, 0, 90),
+		Size = UDim2.new(1, -40, 0, 20),
+		Text = "",
+		TextSize = 12,
+		Font = Enum.Font.Gotham,
+		TextXAlignment = Enum.TextXAlignment.Center,
+		Visible = false,
+		ZIndex = Z.Overlay,
+	})
+	Components.Bind(self.Mast, self.SearchHint, "TextColor3", "SubText")
 
 	self.Left = Util.scrollFrame({
 		Name = "Left",
@@ -5967,6 +7298,49 @@ function Window:_build()
 	})
 	Util.pad(self.Right, 0, 8, 14, 2)
 	Util.list(self.Right, 8)
+
+	self.StatusBar = Util.new("Frame", {
+		Name = "StatusBar",
+		Parent = self.Content,
+		AnchorPoint = Vector2.new(0, 1),
+		Position = UDim2.new(0, 0, 1, 0),
+		Size = UDim2.new(1, 0, 0, 24),
+		BackgroundColor3 = Nova.Theme.Surface,
+		BackgroundTransparency = 0.45,
+		BorderSizePixel = 0,
+		Visible = false,
+	})
+	Components.Bind(self.Mast, self.StatusBar, "BackgroundColor3", "Surface")
+
+	self.StatusLabel = Util.new("TextLabel", {
+		Name = "Status",
+		Parent = self.StatusBar,
+		BackgroundTransparency = 1,
+		Position = UDim2.new(0, 12, 0, 0),
+		Size = UDim2.new(0.6, -12, 1, 0),
+		Text = "",
+		TextSize = 11,
+		Font = Enum.Font.Gotham,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		TextTruncate = Enum.TextTruncate.AtEnd,
+		TextTransparency = 0.15,
+	})
+	Components.Bind(self.Mast, self.StatusLabel, "TextColor3", "SubText")
+
+	self.StatusHint = Util.new("TextLabel", {
+		Name = "Hint",
+		Parent = self.StatusBar,
+		BackgroundTransparency = 1,
+		AnchorPoint = Vector2.new(1, 0),
+		Position = UDim2.new(1, -12, 0, 0),
+		Size = UDim2.new(0.4, -12, 1, 0),
+		Text = self.ToggleKey and ("[" .. Util.keyName(self.ToggleKey) .. "] toggle") or "",
+		TextSize = 10,
+		Font = Enum.Font.GothamBold,
+		TextXAlignment = Enum.TextXAlignment.Right,
+		TextTransparency = 0.35,
+	})
+	Components.Bind(self.Mast, self.StatusHint, "TextColor3", "SubText")
 
 	self.ResizeHandle = Util.new("TextButton", {
 		Name = "Resize",
@@ -6048,6 +7422,9 @@ function Window:_build()
 		Clamp = true,
 		Margin = 6,
 		OnDragStart = markMoved,
+		OnStop = function()
+			self:SaveLayout()
+		end,
 	})
 	self.Mast:Add(function()
 		self.DragHandle:Destroy()
@@ -6056,7 +7433,10 @@ function Window:_build()
 		Clamp = true,
 		Margin = 6,
 		OnDragStart = markMoved,
-	})
+		OnStop = function()
+			self:SaveLayout()
+		end,
+})
 	self.Mast:Add(function()
 		self.DragHandle2:Destroy()
 	end)
@@ -6073,6 +7453,22 @@ function Window:_build()
 				and position.X >= origin.X and position.X <= origin.X + size.X
 				and position.Y >= origin.Y and position.Y <= origin.Y + size.Y then
 				self:Restore()
+			end
+		end
+	end))
+
+	self.Mast:Add(UserInputService.InputBegan:Connect(function(input, processed)
+		if processed or input.UserInputType ~= Enum.UserInputType.Keyboard then
+			return
+		end
+		if input.KeyCode == Enum.KeyCode.F then
+			local ctrl = UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) or UserInputService:IsKeyDown(Enum.KeyCode.RightControl)
+			if ctrl and self.Visible then
+				self:FocusSearch()
+			end
+		elseif input.KeyCode == Enum.KeyCode.Escape and self.Visible then
+			if self.SearchBox and self.SearchBox.Text ~= "" then
+				self:HideSearch()
 			end
 		end
 	end))
@@ -6121,6 +7517,7 @@ function Window:_bindResize()
 		resizing = false
 		dragInput = nil
 		self:_updateColumns()
+		self:SaveLayout()
 	end))
 end
 
@@ -6192,6 +7589,9 @@ end
 function Window:SetToggleKey(key)
 	if typeof(key) == "EnumItem" or key == nil then
 		self.ToggleKey = key
+		if self.StatusHint then
+			self.StatusHint.Text = key and ("[" .. Util.keyName(key) .. "] toggle") or ""
+		end
 		return true
 	end
 	return false
@@ -6256,10 +7656,28 @@ function Window:Tab(config)
 	})
 	Components.Bind(self.Mast, label, "TextColor3", "SubText")
 
+	local badge = Util.new("TextLabel", {
+		Name = "Badge",
+		Parent = button,
+		BackgroundColor3 = Nova.Theme.Accent,
+		BorderSizePixel = 0,
+		AnchorPoint = Vector2.new(1, 0.5),
+		Position = UDim2.new(1, -8, 0.5, 0),
+		Size = UDim2.fromOffset(16, 16),
+		Text = "",
+		TextSize = 10,
+		Font = Enum.Font.GothamBold,
+		TextColor3 = Nova.Theme.OnAccent,
+		Visible = false,
+		ZIndex = Z.Overlay,
+	})
+	Util.corner(badge, 999)
+
 	tab.Button = button
 	tab.Highlight = highlight
 	tab.Label = label
 	tab.Icon = iconLabel
+	tab.Badge = badge
 
 	self.Mast:Add(button.MouseEnter:Connect(function()
 		if not tab:IsActive() then
@@ -6378,7 +7796,8 @@ function Window:_updateScale()
 	end
 	local margin = 28
 	local scale = math.min(1, (viewport.X - margin) / base.X, (viewport.Y - margin) / base.Y)
-	scale = math.max(scale, 0.42)
+	scale = math.max(scale, 0.42) * (self.ScaleMultiplier or 1)
+	scale = Util.clamp(scale, 0.3, 2)
 	self.ScaleValue = scale
 	self.Scale.Scale = scale
 	if not self.UserMoved then
@@ -6431,6 +7850,17 @@ function Window:Search(query)
 			Util.tween(section.Frame, {
 				GroupTransparency = (active and not sectionMatched) and 0.45 or 0,
 			}, 0.18)
+		end
+	end
+
+	if self.SearchHint then
+		local total = 0
+		for _ in pairs(tabMatches) do
+			total = total + 1
+		end
+		self.SearchHint.Visible = active and total == 0
+		if self.SearchHint.Visible then
+			self.SearchHint.Text = string.format("No results for \"%s\"", text)
 		end
 	end
 
@@ -6554,15 +7984,29 @@ end
 -- Settings tab (configurations, theme, sound and overlays)
 --==================================================================
 
+--==================================================================
+-- Settings tab (configurations, appearance, interface, sound, overlays)
+--==================================================================
+
+local NOTIFICATION_POSITION_OPTIONS = {
+	"BottomRight",
+	"BottomLeft",
+	"TopRight",
+	"TopLeft",
+	"TopCenter",
+	"BottomCenter",
+}
+
 function Window:SettingsTab(config)
 	config = config or {}
 	local tab = self:Tab({ Name = config.Name or "Settings", Icon = config.Icon or "settings" })
+	local window = self
 	local configs = Nova.Config
 	local themes = ThemeManager
 	local sounds = Nova.Sound
 
 	local configSection = tab:Section({ Name = "Configurations", Side = "Left" })
-	local themeSection = tab:Section({ Name = "Appearance", Side = "Right" })
+	local appearanceSection = tab:Section({ Name = "Appearance", Side = "Left" })
 
 	local nameInput = configSection:Input({
 		Name = "Configuration Name",
@@ -6571,74 +8015,61 @@ function Window:SettingsTab(config)
 		ClearButton = true,
 	})
 
-	local dropdown
-	dropdown = configSection:Dropdown({
+	local configDropdown
+	configDropdown = configSection:Dropdown({
 		Name = "Saved Configurations",
 		Placeholder = "Select a configuration",
 		Options = configs:List(),
 		Searchable = true,
 	})
 
-	local currentLabel = configSection:Label({ Name = "Current: none" })
+	local currentLabel = configSection:Stat({
+		Name = "Active Configuration",
+		Default = tostring(configs.Current or "none"),
+		Caption = "loaded values",
+	})
+
 	local pendingOverwrite = nil
 	local pendingDelete = nil
 
 	local function refresh()
 		local names = configs:List()
-		dropdown:SetOptions(names)
-		currentLabel:SetName("Current: " .. tostring(configs.Current or "none"))
+		configDropdown:SetOptions(names, true)
+		currentLabel:Set(tostring(configs.Current or "none"))
 		if #names == 0 then
-			currentLabel:SetName("Current: none")
+			currentLabel:Set("none")
 		end
 	end
 
 	local function selectedName()
 		local name = nameInput:Get()
 		if name == nil or name == "" then
-			name = dropdown:Get()
+			name = configDropdown:Get()
 		end
 		return name or ""
 	end
 
 	configSection:Button({
 		Name = "Save Configuration",
-		Description = "Writes the current values to the name above.",
+		Description = "Writes every element value to the name above.",
+		Variant = "Accent",
+		Icon = "save",
 		Callback = function()
 			local name = tostring(selectedName())
 			if name == "" then
-				Nova.Notify({
-					Title = "No name",
-					Description = "Type a configuration name first.",
-					Type = "Warning",
-					Duration = 2,
-				})
+				Nova.Notify({ Title = "No name", Description = "Type a configuration name first.", Type = "Warning", Duration = 2 })
 				return
 			end
 			local ok, err = configs:Save(name, pendingOverwrite == name)
 			if ok then
 				pendingOverwrite = nil
-				Nova.Notify({
-					Title = "Saved",
-					Description = string.format("Configuration \"%s\" saved.", name),
-					Type = "Success",
-					Duration = 2,
-				})
+				Nova.Notify({ Title = "Saved", Description = string.format("\"%s\" saved.", name), Type = "Success", Duration = 2 })
 				refresh()
 			elseif err == "exists" then
 				pendingOverwrite = name
-				Nova.Notify({
-					Title = "Already exists",
-					Description = string.format("\"%s\" exists. Press Save again to overwrite.", name),
-					Type = "Warning",
-					Duration = 3,
-				})
+				Nova.Notify({ Title = "Already exists", Description = string.format("\"%s\" exists. Press Save again to overwrite.", name), Type = "Warning", Duration = 3 })
 			else
-				Nova.Notify({
-					Title = "Save failed",
-					Description = tostring(err),
-					Type = "Error",
-					Duration = 3,
-				})
+				Nova.Notify({ Title = "Save failed", Description = tostring(err), Type = "Error", Duration = 3 })
 			end
 		end,
 	})
@@ -6646,16 +8077,16 @@ function Window:SettingsTab(config)
 	configSection:Button({
 		Name = "Load Configuration",
 		Description = "Applies every saved value.",
+		Icon = "load",
 		Callback = function()
 			local name = tostring(selectedName())
+			if name == "" then
+				Nova.Notify({ Title = "Nothing selected", Description = "Choose a configuration first.", Type = "Warning", Duration = 2 })
+				return
+			end
 			local ok, err = configs:Load(name)
 			if not ok then
-				Nova.Notify({
-					Title = "Load failed",
-					Description = tostring(err),
-					Type = "Error",
-					Duration = 3,
-				})
+				Nova.Notify({ Title = "Load failed", Description = tostring(err), Type = "Error", Duration = 3 })
 			end
 			refresh()
 		end,
@@ -6663,26 +8094,17 @@ function Window:SettingsTab(config)
 
 	configSection:Button({
 		Name = "Rename Configuration",
-		Description = "Renames the selected configuration.",
+		Description = "Renames the selected configuration to the name above.",
+		Icon = "file",
 		Callback = function()
-			local target = dropdown:Get()
+			local target = configDropdown:Get()
 			local name = nameInput:Get()
 			local ok, err = configs:Rename(target or "", name or "")
 			if ok then
-				Nova.Notify({
-					Title = "Renamed",
-					Description = string.format("\"%s\" is now \"%s\".", tostring(target), tostring(name)),
-					Type = "Success",
-					Duration = 2,
-				})
+				Nova.Notify({ Title = "Renamed", Description = string.format("\"%s\" is now \"%s\".", tostring(target), tostring(name)), Type = "Success", Duration = 2 })
 				refresh()
 			else
-				Nova.Notify({
-					Title = "Rename failed",
-					Description = tostring(err),
-					Type = "Error",
-					Duration = 3,
-				})
+				Nova.Notify({ Title = "Rename failed", Description = tostring(err), Type = "Error", Duration = 3 })
 			end
 		end,
 	})
@@ -6690,44 +8112,26 @@ function Window:SettingsTab(config)
 	configSection:Button({
 		Name = "Delete Configuration",
 		Description = "Press twice to confirm the delete.",
+		Variant = "Danger",
+		Icon = "trash",
 		Callback = function()
-			local target = dropdown:Get()
+			local target = configDropdown:Get()
 			if not target then
-				Nova.Notify({
-					Title = "Nothing selected",
-					Description = "Select a configuration first.",
-					Type = "Warning",
-					Duration = 2,
-				})
+				Nova.Notify({ Title = "Nothing selected", Description = "Select a configuration first.", Type = "Warning", Duration = 2 })
 				return
 			end
 			if pendingDelete ~= target then
 				pendingDelete = target
-				Nova.Notify({
-					Title = "Confirm delete",
-					Description = string.format("Press Delete again to remove \"%s\".", target),
-					Type = "Warning",
-					Duration = 3,
-				})
+				Nova.Notify({ Title = "Confirm delete", Description = string.format("Press Delete again to remove \"%s\".", target), Type = "Warning", Duration = 3 })
 				return
 			end
 			pendingDelete = nil
 			local ok, err = configs:Delete(target)
 			if ok then
-				Nova.Notify({
-					Title = "Deleted",
-					Description = string.format("\"%s\" was deleted.", target),
-					Type = "Success",
-					Duration = 2,
-				})
+				Nova.Notify({ Title = "Deleted", Description = string.format("\"%s\" was deleted.", target), Type = "Success", Duration = 2 })
 				refresh()
 			else
-				Nova.Notify({
-					Title = "Delete failed",
-					Description = tostring(err),
-					Type = "Error",
-					Duration = 3,
-				})
+				Nova.Notify({ Title = "Delete failed", Description = tostring(err), Type = "Error", Duration = 3 })
 			end
 		end,
 	})
@@ -6738,75 +8142,117 @@ function Window:SettingsTab(config)
 		Default = configs.AutoLoad,
 		Callback = function(value)
 			configs:SetAutoLoad(value)
+			Nova.Notify({ Title = "Auto Load", Description = value and "Enabled." or "Disabled.", Type = "Info", Duration = 2 })
+		end,
+	})
+
+	configSection:Toggle({
+		Name = "Auto Save",
+		Description = "Rewrites the active configuration every few seconds.",
+		Default = configs.AutoSave,
+		Callback = function(value)
+			configs:SetAutoSave(value)
+			Nova.Notify({ Title = "Auto Save", Description = value and "Enabled." or "Disabled.", Type = "Info", Duration = 2 })
+		end,
+	})
+
+	local configText = configSection:TextArea({
+		Name = "Import / Export",
+		Description = "Paste a configuration here, or export the selected one.",
+		Placeholder = "{ \"Version\": 1, ... }",
+		Height = 64,
+		MaxLength = 20000,
+	})
+
+	configSection:Button({
+		Name = "Export Selected",
+		Description = "Copies the selected configuration as JSON.",
+		Icon = "copy",
+		RightText = "Ctrl+C",
+		Callback = function()
+			local name = tostring(selectedName())
+			local text, err = configs:Export(name)
+			if not text then
+				Nova.Notify({ Title = "Export failed", Description = tostring(err), Type = "Error", Duration = 3 })
+				return
+			end
+			configText:Set(text)
+			local copied = Util.copy(text)
 			Nova.Notify({
-				Title = "Auto Load",
-				Description = value and "Enabled." or "Disabled.",
-				Type = "Info",
-				Duration = 2,
+				Title = copied and "Exported" or "Exported locally",
+				Description = copied and "The configuration was copied to the clipboard." or "Use the text box to copy the JSON.",
+				Type = "Success",
+				Duration = 3,
 			})
+		end,
+	})
+
+	configSection:Button({
+		Name = "Import From Text",
+		Description = "Creates or overwrites the name above.",
+		Icon = "load",
+		Callback = function()
+			local name = tostring(selectedName())
+			if name == "" then
+				Nova.Notify({ Title = "No name", Description = "Type a configuration name first.", Type = "Warning", Duration = 2 })
+				return
+			end
+			local ok, err = configs:Import(name, configText:Get(), true, true)
+			if ok then
+				Nova.Notify({ Title = "Imported", Description = string.format("\"%s\" was imported and loaded.", name), Type = "Success", Duration = 3 })
+				refresh()
+			else
+				Nova.Notify({ Title = "Import failed", Description = tostring(err), Type = "Error", Duration = 3 })
+			end
 		end,
 	})
 
 	configSection:Button({
 		Name = "Refresh List",
 		Description = "Re-reads the configuration folder.",
-		Callback = function()
-			refresh()
-		end,
+		Icon = "refresh",
+		Callback = refresh,
 	})
 
-	configSection:Paragraph({
-		Title = "Storage",
-		Content = configs:CanUseStorage()
-			and "Configurations are stored as JSON files in the NovaUI folder."
-			or "File functions are not available in this environment. Configurations are read only in memory.",
+	configSection:Chip({
+		Name = "Storage",
+		Text = configs:CanUseStorage() and "Files enabled" or "Memory only",
+		Tone = configs:CanUseStorage() and "Success" or "Warning",
 	})
 
 	-- Appearance ---------------------------------------------------
 	local accentPicker, backgroundPicker, borderPicker, textPicker
 	local themeDropdown
-	themeDropdown = themeSection:Dropdown({
+	themeDropdown = appearanceSection:Dropdown({
 		Name = "Theme",
 		Description = "Built-in and saved custom themes.",
 		Options = themes:ListThemes(),
 		Default = themes.Current,
-		Searchable = false,
+		Searchable = true,
 		Callback = function(name)
 			local ok, err = themes:SetTheme(name)
 			if ok then
 				accentPicker:Set(Nova.Theme.Accent, true)
-				if backgroundPicker then
-					backgroundPicker:Set(Nova.Theme.Background, true)
-					borderPicker:Set(Nova.Theme.Border, true)
-					textPicker:Set(Nova.Theme.Text, true)
-				end
-				Nova.Notify({
-					Title = "Theme",
-					Description = string.format("Applied \"%s\".", name),
-					Type = "Success",
-					Duration = 2,
-				})
+				backgroundPicker:Set(Nova.Theme.Background, true)
+				borderPicker:Set(Nova.Theme.Border, true)
+				textPicker:Set(Nova.Theme.Text, true)
+				Nova.Notify({ Title = "Theme", Description = string.format("Applied \"%s\".", name), Type = "Success", Duration = 2 })
 			else
-				Nova.Notify({
-					Title = "Theme",
-					Description = tostring(err),
-					Type = "Error",
-					Duration = 3,
-				})
+				Nova.Notify({ Title = "Theme", Description = tostring(err), Type = "Error", Duration = 3 })
 			end
 		end,
 	})
 
-	accentPicker = themeSection:Colorpicker({
+	accentPicker = appearanceSection:Colorpicker({
 		Name = "Accent Color",
-		Description = "Used by highlights, fills and strokes.",
+		Description = "Highlights, fills and strokes.",
 		Default = Nova.Theme.Accent,
 		Callback = function(color)
 			themes:SetAccent(color)
 		end,
 	})
 
-	backgroundPicker = themeSection:Colorpicker({
+	backgroundPicker = appearanceSection:Colorpicker({
 		Name = "Background Color",
 		Default = Nova.Theme.Background,
 		Callback = function(color)
@@ -6814,7 +8260,7 @@ function Window:SettingsTab(config)
 		end,
 	})
 
-	borderPicker = themeSection:Colorpicker({
+	borderPicker = appearanceSection:Colorpicker({
 		Name = "Border Color",
 		Default = Nova.Theme.Border,
 		Callback = function(color)
@@ -6822,7 +8268,7 @@ function Window:SettingsTab(config)
 		end,
 	})
 
-	textPicker = themeSection:Colorpicker({
+	textPicker = appearanceSection:Colorpicker({
 		Name = "Text Color",
 		Default = Nova.Theme.Text,
 		Callback = function(color)
@@ -6830,7 +8276,7 @@ function Window:SettingsTab(config)
 		end,
 	})
 
-	themeSection:Toggle({
+	appearanceSection:Toggle({
 		Name = "RGB Mode",
 		Description = "Cycles the accent color through the rainbow.",
 		Default = themes.RGB,
@@ -6839,63 +8285,131 @@ function Window:SettingsTab(config)
 		end,
 	})
 
-	local themeNameInput = themeSection:Input({
+	appearanceSection:Slider({
+		Name = "RGB Speed",
+		Description = "How fast the accent color moves.",
+		Min = 0.02,
+		Max = 0.4,
+		Step = 0.01,
+		Decimals = 2,
+		Default = themes.RGBSpeed,
+		Callback = function(value)
+			themes:SetRGBSpeed(value)
+		end,
+	})
+
+	appearanceSection:Toggle({
+		Name = "Background Blur",
+		Description = "Blurs the game behind the window.",
+		Default = window.BlurEnabled == true,
+		Callback = function(value)
+			window:SetBlur(value)
+		end,
+	})
+
+	appearanceSection:Slider({
+		Name = "Blur Strength",
+		Min = 0,
+		Max = 40,
+		Step = 1,
+		Default = window.BlurSize or 18,
+		Callback = function(value)
+			window:SetBlurSize(value)
+		end,
+	})
+
+	appearanceSection:Slider({
+		Name = "Window Scale",
+		Description = "Scales the whole interface.",
+		Min = 0.6,
+		Max = 1.6,
+		Step = 0.05,
+		Decimals = 2,
+		Default = window:GetScale(),
+		Callback = function(value)
+			window:SetScale(value)
+		end,
+	})
+
+	appearanceSection:Slider({
+		Name = "Transparency",
+		Min = 0,
+		Max = 0.7,
+		Step = 0.05,
+		Decimals = 2,
+		Default = window.Transparency or 0,
+		Callback = function(value)
+			window:SetTransparency(value)
+		end,
+	})
+
+	appearanceSection:Slider({
+		Name = "Corner Radius",
+		Min = 0,
+		Max = 20,
+		Step = 1,
+		Default = window.CornerRadius or 10,
+		Callback = function(value)
+			window:SetCorner(value)
+		end,
+	})
+
+	local themeNameInput = appearanceSection:Input({
 		Name = "Custom Theme Name",
 		Placeholder = "my_theme",
 		ClearButton = true,
 	})
 
-	themeSection:Button({
+	appearanceSection:Button({
 		Name = "Save Custom Theme",
-		Description = "Stores the current palette.",
+		Description = "Stores the current palette under that name.",
+		Icon = "save",
 		Callback = function()
 			local ok, err = themes:SaveCustomTheme(themeNameInput:Get())
 			if ok then
 				themeDropdown:SetOptions(themes:ListThemes())
-				Nova.Notify({
-					Title = "Theme saved",
-					Description = string.format("\"%s\" is available in the theme list.", themeNameInput:Get()),
-					Type = "Success",
-					Duration = 2,
-				})
+				Nova.Notify({ Title = "Theme saved", Description = string.format("\"%s\" is available in the theme list.", themeNameInput:Get()), Type = "Success", Duration = 2 })
 			else
-				Nova.Notify({
-					Title = "Theme not saved",
-					Description = tostring(err),
-					Type = "Error",
-					Duration = 3,
-				})
+				Nova.Notify({ Title = "Theme not saved", Description = tostring(err), Type = "Error", Duration = 3 })
 			end
 		end,
 	})
 
-	themeSection:Button({
+	appearanceSection:Button({
 		Name = "Delete Custom Theme",
-		Description = "Removes the theme above if it is custom.",
+		Description = "Removes the custom theme with that name.",
+		Variant = "Danger",
+		Icon = "trash",
 		Callback = function()
 			local ok, err = themes:DeleteCustomTheme(themeNameInput:Get())
 			if ok then
 				themeDropdown:SetOptions(themes:ListThemes())
-				Nova.Notify({
-					Title = "Theme deleted",
-					Description = "The custom theme was removed.",
-					Type = "Success",
-					Duration = 2,
-				})
+				Nova.Notify({ Title = "Theme deleted", Description = "The custom theme was removed.", Type = "Success", Duration = 2 })
 			else
-				Nova.Notify({
-					Title = "Theme not deleted",
-					Description = tostring(err),
-					Type = "Warning",
-					Duration = 3,
-				})
+				Nova.Notify({ Title = "Theme not deleted", Description = tostring(err), Type = "Warning", Duration = 3 })
 			end
 		end,
 	})
 
-	themeSection:Button({
+	appearanceSection:Button({
+		Name = "Copy Theme JSON",
+		Description = "Exports the active palette to the clipboard.",
+		Icon = "copy",
+		Callback = function()
+			local text, err = themes:ExportTheme(themes.Current)
+			if not text then
+				Nova.Notify({ Title = "Export failed", Description = tostring(err), Type = "Error", Duration = 3 })
+				return
+			end
+			Util.copy(text)
+			Nova.Notify({ Title = "Theme exported", Description = "Palette JSON copied to the clipboard.", Type = "Success", Duration = 2 })
+		end,
+	})
+
+	appearanceSection:Button({
 		Name = "Reset Theme",
 		Description = "Returns to the default dark theme.",
+		Icon = "refresh",
 		Callback = function()
 			themes:ResetTheme()
 			themeDropdown:Set("Dark", true)
@@ -6903,6 +8417,96 @@ function Window:SettingsTab(config)
 			backgroundPicker:Set(Nova.Theme.Background, true)
 			borderPicker:Set(Nova.Theme.Border, true)
 			textPicker:Set(Nova.Theme.Text, true)
+		end,
+	})
+
+	-- Interface ----------------------------------------------------
+	local interfaceSection = tab:Section({ Name = "Interface", Side = "Right" })
+
+	interfaceSection:Toggle({
+		Name = "Resizable",
+		Description = "Drag the bottom right corner.",
+		Default = window.Resizable ~= false,
+		Callback = function(value)
+			window:SetResizable(value)
+		end,
+	})
+
+	interfaceSection:Slider({
+		Name = "Max Notifications",
+		Min = 1,
+		Max = 8,
+		Step = 1,
+		Default = Nova.Notification.MaxVisible,
+		Callback = function(value)
+			Nova.Notification:SetMaxVisible(value)
+		end,
+	})
+
+	interfaceSection:Dropdown({
+		Name = "Notification Corner",
+		Description = "Where toasts appear on screen.",
+		Options = NOTIFICATION_POSITION_OPTIONS,
+		Default = Nova.Notification.Position,
+		Searchable = false,
+		Callback = function(value)
+			Nova.Notification:SetPosition(value)
+		end,
+	})
+
+	local statusInput
+	statusInput = interfaceSection:Input({
+		Name = "Status Text",
+		Description = "Shown in the bar at the bottom of the window.",
+		Placeholder = "Ready",
+		Default = window:GetStatus(),
+		ClearButton = true,
+		Callback = function(value)
+			window:SetStatus(value)
+		end,
+	})
+
+	interfaceSection:Button({
+		Name = "Clear Status",
+		Description = "Hides the status bar.",
+		Callback = function()
+			statusInput:Set("")
+			window:SetStatus("")
+		end,
+	})
+
+	interfaceSection:Button({
+		Name = "Reset Window Layout",
+		Description = "Forgets the saved size and position.",
+		Icon = "refresh",
+		Callback = function()
+			if window:ResetLayout() then
+				Nova.Notify({ Title = "Layout cleared", Description = "The next session starts centered.", Type = "Success", Duration = 2 })
+			else
+				Nova.Notify({ Title = "Layout not cleared", Description = "Storage is not available.", Type = "Warning", Duration = 3 })
+			end
+		end,
+	})
+
+	interfaceSection:Button({
+		Name = "Save Layout Now",
+		Description = "Stores size, position and scale.",
+		Icon = "save",
+		Callback = function()
+			if window:SaveLayout() then
+				Nova.Notify({ Title = "Layout saved", Description = "Size and position were stored.", Type = "Success", Duration = 2 })
+			else
+				Nova.Notify({ Title = "Layout not saved", Description = "Storage is not available.", Type = "Warning", Duration = 3 })
+			end
+		end,
+	})
+
+	interfaceSection:Button({
+		Name = "Re-center Window",
+		Description = "Puts the window in the middle of the screen.",
+		Icon = "box",
+		Callback = function()
+			window:Center()
 		end,
 	})
 
@@ -6930,6 +8534,7 @@ function Window:SettingsTab(config)
 		Min = 0,
 		Max = 1,
 		Step = 0.05,
+		Decimals = 2,
 		Default = sounds.Volume,
 		Format = function(value)
 			return string.format("%d%%", math.round(value * 100))
@@ -6962,12 +8567,328 @@ function Window:SettingsTab(config)
 		})
 	end
 
+	local infoSection = tab:Section({ Name = "About", Side = "Right" })
+	infoSection:Stat({ Name = "Version", Default = Nova.Version, Caption = "NOVA UI" })
+	infoSection:Stat({
+		Name = "Executor",
+		Default = (function()
+			if type(Nova.Caps.identifyexecutor) ~= "function" then
+				return "Unknown"
+			end
+			local ok, name = pcall(Nova.Caps.identifyexecutor)
+			return ok and tostring(name or "Unknown") or "Unknown"
+		end)(),
+		Caption = "detected",
+	})
+	infoSection:Chip({ Name = "Clipboard", Text = Nova.Caps.Clipboard and "Available" or "Unavailable", Tone = Nova.Caps.Clipboard and "Success" or "Warning" })
+	infoSection:Paragraph({
+		Title = "Tip",
+		Content = "Ctrl+F focuses the search box, Escape clears it. Right-click a keybind chip to clear it.",
+	})
+
 	self.Mast:Add(configs:OnChanged(function()
 		refresh()
 	end))
 
 	refresh()
 	return tab
+end
+
+--==================================================================
+-- Window: layout helpers, maximise, blur, status bar and persistence
+--==================================================================
+
+function Window:GetSize()
+	return math.floor(self.Holder.Size.X.Offset), math.floor(self.Holder.Size.Y.Offset)
+end
+
+function Window:SetSize(width, height, save)
+	local currentWidth, currentHeight = self:GetSize()
+	width = Util.clamp(tonumber(width) or currentWidth, MIN_WIDTH, 4000)
+	height = Util.clamp(tonumber(height) or currentHeight, MIN_HEIGHT, 4000)
+	self.UserMoved = true
+	self.Holder.Size = UDim2.fromOffset(math.floor(width), math.floor(height))
+	self:_clampPosition()
+	self:_updateColumns()
+	if save ~= false then
+		self:SaveLayout()
+	end
+	return true
+end
+
+function Window:GetScale()
+	return self.ScaleMultiplier or 1
+end
+
+function Window:SetScale(value, save)
+	self.ScaleMultiplier = Util.clamp(tonumber(value) or 1, 0.5, 2)
+	self:_updateScale()
+	if save ~= false then
+		self:SaveLayout()
+	end
+	return self.ScaleMultiplier
+end
+
+function Window:Center()
+	local viewport = Util.viewport()
+	local scale = self.Scale.Scale
+	local size = Vector2.new(self.Holder.Size.X.Offset * scale, self.Holder.Size.Y.Offset * scale)
+	local top = Util.topInset()
+	self.UserMoved = true
+	self.Holder.Position = UDim2.fromOffset(
+		math.max(6, math.floor((viewport.X - size.X) / 2)),
+		math.max(top + 6, math.floor((viewport.Y - size.Y) / 2))
+	)
+	return true
+end
+
+function Window:SetTransparency(alpha)
+	self.Transparency = Util.clamp(tonumber(alpha) or 0, 0, 1)
+	Util.setProp(self.Main, "GroupTransparency", self.Transparency)
+	Util.setProp(self.MiniBar, "GroupTransparency", self.Transparency)
+	return self.Transparency
+end
+
+function Window:SetCorner(radius)
+	self.CornerRadius = Util.clamp(tonumber(radius) or 10, 0, 24)
+	local corner = self.Main:FindFirstChildOfClass("UICorner")
+	if not corner then
+		corner = Util.corner(self.Main, self.CornerRadius)
+	end
+	corner.CornerRadius = UDim.new(0, self.CornerRadius)
+	local mini = self.MiniBar:FindFirstChildOfClass("UICorner")
+	if mini then
+		mini.CornerRadius = UDim.new(0, math.min(self.CornerRadius, 10))
+	end
+	return self.CornerRadius
+end
+
+function Window:SetBlur(enabled)
+	local Lighting = game:GetService("Lighting")
+	self.BlurEnabled = enabled and true or false
+	if self.BlurEnabled then
+		if not self.Blur or not self.Blur.Parent then
+			local ok, blur = pcall(function()
+				local effect = Instance.new("BlurEffect")
+				effect.Name = "NovaBlur"
+				effect.Size = 0
+				effect.Parent = Lighting
+				return effect
+			end)
+			self.Blur = ok and blur or nil
+		end
+		if self.Blur then
+			Util.tween(self.Blur, { Size = tonumber(self.BlurSize) or 18 }, 0.3)
+		end
+	elseif self.Blur then
+		local blur = self.Blur
+		self.Blur = nil
+		Util.tween(blur, { Size = 0 }, 0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.Out, function()
+			if blur then
+				pcall(function()
+					blur:Destroy()
+				end)
+			end
+		end)
+	end
+	return self.BlurEnabled
+end
+
+function Window:SetBlurSize(size)
+	self.BlurSize = Util.clamp(tonumber(size) or 18, 0, 56)
+	if self.Blur and self.BlurEnabled then
+		self.Blur.Size = self.BlurSize
+	end
+	return self.BlurSize
+end
+
+function Window:SetResizable(enabled)
+	self.Resizable = enabled ~= false
+	if self.ResizeHandle then
+		self.ResizeHandle.Visible = self.Resizable
+	end
+	return self.Resizable
+end
+
+function Window:SetStatus(text)
+	if not self.StatusBar then
+		return false
+	end
+	local message = tostring(text or "")
+	self.StatusText = message
+	self.StatusBar.Visible = message ~= ""
+	if self.StatusLabel then
+		self.StatusLabel.Text = message
+	end
+	local bottom = message ~= "" and 70 or 46
+	self.Columns.Size = UDim2.new(1, 0, 1, -bottom)
+	return true
+end
+
+function Window:GetStatus()
+	return self.StatusText or ""
+end
+
+function Window:SetFooter(text)
+	if self.Footer then
+		self.Footer.Text = tostring(text or "")
+	end
+end
+
+function Window:IsMaximized()
+	return self.Maximized == true
+end
+
+function Window:Maximize()
+	if self.Maximized then
+		return false
+	end
+	if self.Minimized then
+		self:Restore()
+	end
+	self.SavedLayout = {
+		Size = self.Holder.Size,
+		Position = self.Holder.Position,
+		Scale = self.Scale.Scale,
+		UserMoved = self.UserMoved,
+	}
+	local viewport = Util.viewport()
+	local top = Util.topInset()
+	self.Maximized = true
+	self.UserMoved = true
+	self.Holder.Size = UDim2.fromOffset(math.max(MIN_WIDTH, viewport.X - 24), math.max(MIN_HEIGHT, viewport.Y - top - 24))
+	self.Holder.Position = UDim2.fromOffset(12, top + 12)
+	self.Scale.Scale = 1
+	self:_updateColumns()
+	self:SaveLayout()
+	return true
+end
+
+function Window:Unmaximize()
+	if not self.Maximized then
+		return false
+	end
+	self.Maximized = false
+	local saved = self.SavedLayout
+	if saved then
+		self.Holder.Size = saved.Size
+		self.Holder.Position = saved.Position
+		self.UserMoved = saved.UserMoved == true
+		self.Scale.Scale = saved.Scale or self.ScaleValue or 1
+	end
+	self.SavedLayout = nil
+	self:_updateScale()
+	self:_clampPosition()
+	self:_updateColumns()
+	self:SaveLayout()
+	return true
+end
+
+function Window:ToggleMaximize()
+	if self.Maximized then
+		return self:Unmaximize()
+	end
+	return self:Maximize()
+end
+
+function Window:GetLayout()
+	return {
+		Width = math.floor(self.Holder.Size.X.Offset),
+		Height = math.floor(self.Holder.Size.Y.Offset),
+		X = math.floor(self.Holder.Position.X.Offset),
+		Y = math.floor(self.Holder.Position.Y.Offset),
+		Scale = self.ScaleMultiplier or 1,
+		Minimized = self.Minimized == true,
+		Maximized = self.Maximized == true,
+	}
+end
+
+-- Layout persistence: the window remembers its size and position between
+-- sessions, stored next to the configurations as layout.json.
+function Window:SaveLayout()
+	if self.Config and self.Config.SaveLayout == false then
+		return false
+	end
+	local storage = Nova.Config and Nova.Config.Storage
+	if not storage or not storage.Ready then
+		return false
+	end
+	if self.Maximized then
+		return false
+	end
+	self.LayoutToken = (self.LayoutToken or 0) + 1
+	local token = self.LayoutToken
+	task.delay(0.4, function()
+		if token ~= self.LayoutToken or not Nova.Alive or Nova.Unloaded then
+			return
+		end
+		local encoded = Util.encode(self:GetLayout())
+		if encoded then
+			pcall(function()
+				storage:Save("layout", encoded)
+			end)
+		end
+	end)
+	return true
+end
+
+function Window:LoadLayout()
+	local storage = Nova.Config and Nova.Config.Storage
+	if not storage or not storage.Ready then
+		return false
+	end
+	local content = storage:Read("layout")
+	if not content then
+		return false
+	end
+	local data = Util.decode(content)
+	if type(data) ~= "table" then
+		return false
+	end
+	if typeof(data.Width) == "number" and typeof(data.Height) == "number" then
+		self.Holder.Size = UDim2.fromOffset(Util.clamp(data.Width, MIN_WIDTH, 4000), Util.clamp(data.Height, MIN_HEIGHT, 4000))
+	end
+	if typeof(data.X) == "number" and typeof(data.Y) == "number" then
+		self.Holder.Position = UDim2.fromOffset(data.X, data.Y)
+		self.UserMoved = true
+	end
+	if typeof(data.Scale) == "number" then
+		self.ScaleMultiplier = Util.clamp(data.Scale, 0.5, 2)
+		self:_updateScale()
+	end
+	self:_clampPosition()
+	self:_updateColumns()
+	if data.Maximized == true then
+		self:Maximize()
+	elseif data.Minimized == true then
+		self:Minimize()
+	end
+	return true
+end
+
+function Window:ResetLayout()
+	local storage = Nova.Config and Nova.Config.Storage
+	if not storage or not storage.Ready then
+		return false
+	end
+	self.LayoutToken = (self.LayoutToken or 0) + 1
+	return storage:Delete("layout")
+end
+
+function Window:GetToggleKey()
+	return self.ToggleKey
+end
+
+function Window:HideSearch()
+	if self.SearchBox and self.SearchBox.Text ~= "" then
+		self.SearchBox.Text = ""
+	end
+end
+
+function Window:FocusSearch()
+	if self.SearchBox then
+		self.SearchBox:CaptureFocus()
+	end
 end
 
 function Window:Destroy()
@@ -6977,6 +8898,12 @@ function Window:Destroy()
 			section:Destroy()
 		end
 		tab.Sections = {}
+	end
+	if self.Blur then
+		pcall(function()
+			self.Blur:Destroy()
+		end)
+		self.Blur = nil
 	end
 	if self.Mast then
 		self.Mast:Destroy()
@@ -7580,6 +9507,9 @@ function Nova.Notify(first, second)
 	local config = first
 	if first == Nova then
 		config = second
+	elseif type(first) == "string" and type(second) == "string" then
+		-- Nova.Notify("Title", "Body") convenience form.
+		config = { Title = first, Description = second }
 	end
 	if type(config) == "string" then
 		config = { Title = "Notice", Description = config, Type = "Info" }
@@ -7588,6 +9518,31 @@ function Nova.Notify(first, second)
 		return nil
 	end
 	return Nova.Notification:Push(config or {})
+end
+
+-- Small helpers so scripts do not need the Type field for the common cases.
+local function notifyTyped(kind, title, body)
+	if type(title) == "table" then
+		local config = Util.deepCopy(title)
+		config.Type = config.Type or kind
+		return Nova.Notify(config)
+	end
+	if body == nil then
+		return Nova.Notify({ Title = kind, Description = tostring(title or ""), Type = kind })
+	end
+	return Nova.Notify({ Title = tostring(title), Description = tostring(body), Type = kind })
+end
+
+function Nova:NotifySuccess(title, body)
+	return notifyTyped("Success", title, body)
+end
+
+function Nova:NotifyError(title, body)
+	return notifyTyped("Error", title, body)
+end
+
+function Nova:NotifyWarning(title, body)
+	return notifyTyped("Warning", title, body)
 end
 
 local errorBudget = 0
