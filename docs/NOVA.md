@@ -4,7 +4,7 @@
 يدعم `loadstring` + `HttpGet`، وتتراجع بأمان إذا كانت بعض الدوال غير متوفرة (مثل ملفات الحفظ).
 
 ```
-https://raw.githubusercontent.com/mun230m-beep/trash-titanic/main/freebuffarena
+https://raw.githubusercontent.com/mun230m-beep/trash-titanic/arena/8f8f15e6-trash-titanic/freebuffarena
 ```
 
 ---
@@ -13,7 +13,7 @@ https://raw.githubusercontent.com/mun230m-beep/trash-titanic/main/freebuffarena
 
 ```lua
 local Nova = loadstring(game:HttpGet(
-	"https://raw.githubusercontent.com/mun230m-beep/trash-titanic/main/freebuffarena"))()
+	"https://raw.githubusercontent.com/mun230m-beep/trash-titanic/arena/8f8f15e6-trash-titanic/freebuffarena"))()
 
 local Window = Nova:CreateWindow({
 	Title = "My Hub",

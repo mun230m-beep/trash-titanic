@@ -7,7 +7,7 @@
 	The first line loads the library straight from this repository.
 ]]
 
-local LIBRARY_URL = "https://raw.githubusercontent.com/mun230m-beep/trash-titanic/main/freebuffarena"
+local LIBRARY_URL = "https://raw.githubusercontent.com/mun230m-beep/trash-titanic/arena/8f8f15e6-trash-titanic/freebuffarena"
 
 local Nova = loadstring(game:HttpGet(LIBRARY_URL))()
 

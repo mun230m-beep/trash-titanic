@@ -14,9 +14,13 @@
 
 ## التشغيل السريع
 
+> ملاحظة: المكتبة منشورة الآن على الفرع `arena/8f8f15e6-trash-titanic`. فرع `main` تاريخه مستقل
+> ويحتوي نسخة أقدم باسم `FreeBuff`، لذلك الدمج يحتاج توحيد تاريخ الفروع (أو نقل `freebuffarena`
+> إلى `main` يدويًا). بعد ذلك يمكن استبدال اسم الفرع في الروابط أعلاه بـ `main`.
+
 ```lua
 local Nova = loadstring(game:HttpGet(
-	"https://raw.githubusercontent.com/mun230m-beep/trash-titanic/main/freebuffarena"))()
+	"https://raw.githubusercontent.com/mun230m-beep/trash-titanic/arena/8f8f15e6-trash-titanic/freebuffarena"))()
 
 local Window = Nova:CreateWindow({ Title = "My Hub", Subtitle = "v1.0" })
 local Tab = Window:Tab({ Name = "Main", Icon = "home" })
