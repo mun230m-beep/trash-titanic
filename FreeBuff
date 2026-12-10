@@ -3127,15 +3127,21 @@ function Components.Toggle(context, config)
 	Util.corner(knob, 999)
 	Components.Bind(element.Mast, knob, "BackgroundColor3", "SubText")
 
+	-- The click area covers the whole row, so a toggle can be switched from
+	-- anywhere on the row and not only from the small switch.
 	local hit = Util.new("TextButton", {
 		Name = "Hit",
-		Parent = element.Right,
+		Parent = element.Content,
 		BackgroundTransparency = 1,
 		Text = "",
 		Size = UDim2.fromScale(1, 1),
 		AutoButtonColor = false,
 		ZIndex = Z.Overlay,
 	})
+	element.HoverTarget = hit
+	if element.HoverItem then
+		element.HoverItem.Target = hit
+	end
 
 	local state = config.Default == true or config.Value == true
 
@@ -3165,10 +3171,10 @@ function Components.Toggle(context, config)
 		setState(not state, false)
 	end))
 
-	element.Mast:Add(track.MouseEnter:Connect(function()
+	element.Mast:Add(hit.MouseEnter:Connect(function()
 		Util.tween(trackStroke, { Color = Nova.Theme.Accent, Transparency = 0.15 }, 0.16)
 	end))
-	element.Mast:Add(track.MouseLeave:Connect(function()
+	element.Mast:Add(hit.MouseLeave:Connect(function()
 		Util.tween(trackStroke, { Color = Nova.Theme.Border, Transparency = 0.5 }, 0.18)
 	end))
 
@@ -3280,7 +3286,7 @@ function Components.Slider(context, config)
 		Parent = element.Content,
 		BackgroundTransparency = 1,
 		Position = UDim2.new(0, 10, 1, -16),
-		Size = UDim2.new(1, -76, 0, 12),
+		Size = UDim2.new(1, -88, 0, 12),
 		ZIndex = Z.Control,
 	})
 
@@ -3507,6 +3513,40 @@ function Components.Label(context, config)
 	if config.Size then
 		element.NameLabel.TextSize = config.Size
 	end
+
+	-- Long label text wraps and the row grows with it, so it cannot overlap
+	-- the row below.
+	local title = element.NameLabel
+	local body = element.DescriptionLabel
+	for _, label in ipairs({ title, body }) do
+		if label then
+			label.TextWrapped = true
+			label.TextTruncate = Enum.TextTruncate.None
+			label.TextYAlignment = Enum.TextYAlignment.Top
+			label.Position = UDim2.new(0, 10, 0, 0)
+			label.Size = UDim2.new(1, -20, 0, 0)
+			label.AutomaticSize = Enum.AutomaticSize.Y
+		end
+	end
+
+	local function relayout()
+		local titleHeight = title.AbsoluteSize.Y
+		local total = titleHeight
+		if body then
+			body.Position = UDim2.new(0, 10, 0, titleHeight + 2)
+			total = titleHeight + 2 + body.AbsoluteSize.Y
+		end
+		local height = math.max(24, math.ceil(total) + 12)
+		element.Height = height
+		element.Row.Size = UDim2.new(1, 0, 0, height)
+		element.Content.Size = UDim2.new(1, 0, 0, height)
+	end
+
+	element.Mast:Add(title:GetPropertyChangedSignal("AbsoluteSize"):Connect(relayout))
+	if body then
+		element.Mast:Add(body:GetPropertyChangedSignal("AbsoluteSize"):Connect(relayout))
+	end
+	relayout()
 
 	element.Set = function(self, value, silent)
 		self:SetName(tostring(value))
@@ -4330,17 +4370,29 @@ end
 
 function Components.Input(context, config)
 	config = config or {}
+	-- The text box sits on its own full width line under the title. A box in the
+	-- right column was narrow, so the title text and the box collided.
 	local element = Components.Base(context, config, "Input", {
 		Icon = config.Icon,
-		RightWidth = 150,
 	})
+
+	local hasDescription = element.HasDescription
+	local boxTop = hasDescription and 46 or 26
+	local height = hasDescription and 74 or 52
+	element.Height = height
+	element.Row.Size = UDim2.new(1, 0, 0, height)
+	element.Content.Size = UDim2.new(1, 0, 0, height)
+	element.NameLabel.Position = UDim2.new(0, element.NameLabel.Position.X.Offset, 0, 6)
+	element.NameLabel.Size = UDim2.new(1, element.NameLabel.Size.X.Offset, 0, 16)
+	element.NameLabel.TextYAlignment = Enum.TextYAlignment.Top
 
 	local box = Util.new("Frame", {
 		Name = "Box",
-		Parent = element.Right,
+		Parent = element.Content,
 		BackgroundColor3 = Nova.Theme.Element,
 		BorderSizePixel = 0,
-		Size = UDim2.fromScale(1, 1),
+		Position = UDim2.new(0, 10, 0, boxTop),
+		Size = UDim2.new(1, -20, 0, 24),
 		ClipsDescendants = true,
 		ZIndex = Z.Control,
 	})
@@ -6306,7 +6358,9 @@ end
 function Window:_updateColumns()
 	local width = self.Holder.Size.X.Offset * self.Scale.Scale
 	local contentWidth = width - SIDEBAR_WIDTH * self.Scale.Scale
-	local single = contentWidth < 470
+	-- Two columns make every row narrow, and narrow rows push the title text into
+	-- the controls. Stay on one column until there is room for two.
+	local single = contentWidth < 760
 	if single ~= self.SingleColumn then
 		self.SingleColumn = single
 		self:_layout()
