@@ -2592,6 +2592,14 @@ function Components.UpdateHover(position)
 		end
 		return
 	end
+	-- An open dropdown or colorpicker panel floats over the rows below it, so the
+	-- rows underneath must not light up while the mouse is on that panel.
+	if Components.ActiveDropdown then
+		for _, item in ipairs(Components.HoverList) do
+			Components.SetHoverState(item, false, position)
+		end
+		return
+	end
 	for _, item in ipairs(Components.HoverList) do
 		local target = item.Target
 		local inside = false
@@ -2599,10 +2607,13 @@ function Components.UpdateHover(position)
 			local origin = target.AbsolutePosition
 			local size = target.AbsoluteSize
 			if size.X > 0 and size.Y > 0 then
-				inside = position.X >= origin.X
-					and position.X <= origin.X + size.X
-					and position.Y >= origin.Y
-					and position.Y <= origin.Y + size.Y
+				-- Keep a small margin while the element is already hovered, so a
+				-- fast mouse movement at the edge does not flicker on and off.
+				local pad = item.Inside and 2 or 0
+				inside = position.X >= origin.X - pad
+					and position.X <= origin.X + size.X + pad
+					and position.Y >= origin.Y - pad
+					and position.Y <= origin.Y + size.Y + pad
 			end
 		end
 		local clip = item.Clip
@@ -2757,7 +2768,7 @@ function Components.HoverFor(element, options)
 			BackgroundColor3 = Nova.Theme.Accent,
 			BackgroundTransparency = 0.945,
 			BorderSizePixel = 0,
-			Size = UDim2.fromOffset(74, 74),
+			Size = UDim2.fromOffset(58, 58),
 			AnchorPoint = Vector2.new(0.5, 0.5),
 			ZIndex = Z.Spotlight,
 			Visible = false,
@@ -2774,9 +2785,10 @@ function Components.HoverFor(element, options)
 			Util.tween(highlight, { BackgroundTransparency = 0.6 }, 0.14)
 		end
 		local tooltip = element.Config and element.Config.Tooltip
-		if tooltip ~= false and not Util.isTouchDevice() and (tooltip ~= nil or element.Description) then
-			local title = element.Config.TooltipTitle or element.Name
-			local body = type(tooltip) == "string" and tooltip or (element.Description or "")
+		local title = (element.Config and element.Config.TooltipTitle) or element.Name
+		local body = type(tooltip) == "string" and tooltip or (element.Description or "")
+		local hasText = tostring(title or ""):match("%S") ~= nil or tostring(body or ""):match("%S") ~= nil
+		if tooltip ~= false and hasText and not Util.isTouchDevice() then
 			item.TooltipToken = (item.TooltipToken or 0) + 1
 			local token = item.TooltipToken
 			task.delay(0.4, function()
@@ -2858,12 +2870,14 @@ function Components.Base(context, config, kind, options)
 		Parent = context.Container,
 		BackgroundTransparency = 1,
 		BorderSizePixel = 0,
-		Size = UDim2.new(1, 0, 0, 0),
-		AutomaticSize = Enum.AutomaticSize.Y,
+		Size = UDim2.new(1, 0, 0, height),
 		LayoutOrder = element.Order,
 		ClipsDescendants = false,
 	})
 
+	-- The row keeps a fixed height. Panels such as dropdown lists are children of
+	-- the row, so an automatic row height would grow the row and push the rows
+	-- below it down every time a list opens or closes.
 	local content = Util.new("Frame", {
 		Name = "Content",
 		Parent = row,
@@ -2871,6 +2885,7 @@ function Components.Base(context, config, kind, options)
 		BorderSizePixel = 0,
 		Size = UDim2.new(1, 0, 0, height),
 		Active = true,
+		ClipsDescendants = true,
 		ZIndex = 1,
 	})
 	Util.corner(content, 6)
